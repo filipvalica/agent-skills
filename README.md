@@ -160,12 +160,13 @@ Point it at a folder of Markdown notes. It indexes and tag-checks without changi
 
 - **Index:** each folder's `README.md` gets a generated list of its notes between `organize:index` markers, placed above a `## Related` heading if there is one. Text outside the markers is never touched, and a second run writes nothing.
 - **Tags:** notes with no tags, and tags that are not on your list, with the closest allowed tag.
-- **Plan:** `plan` writes `candidates.json`: identical notes, near-duplicates (80% shared text by default), a `.md` converted from a `.pdf`, `.docx` or `.pptx` beside it, and names that break your naming rule (`kebab-case` or `date-prefix`). Each has a stable id, the files' hashes and its evidence, including the numbers, dates and URLs only the other note holds. No model runs.
+- **Plan:** `plan` writes `candidates.json`: identical notes, near-duplicates (80% shared text by default), a `.md` converted from a `.pdf`, `.docx` or `.pptx` beside it, and names that break your naming rule (`kebab-case` or `date-prefix`). Each has a stable id, the files' hashes and its evidence, including the numbers, dates and URLs only the other note holds. No model runs by default.
+- **Same meaning, other words (optional, off by default):** set `embed_url` to an embedding model you run yourself and `plan` also proposes notes that say the same thing in different words (`similar`). Text overlap catches copies; this catches the rest. On one 3,000-note folder it found 225 such pairs that text overlap missed. Each note is split into chunks, the chunks are embedded through any OpenAI-compatible `/v1/embeddings` endpoint, and two notes pair when chunks of theirs score at or above `similar` (cosine, default `0.9`). Excluded folders are never sent. If the endpoint is down, `plan` still writes everything else and records the stage under `skipped`. A small local model is enough and keeps the notes on your machine; the agent still judges every pair.
 - **Check, apply, undo:** your agent reads the candidates and writes `plan.json` (`SKILL.md` has the rubric and schema): merge, or rename. `check` fails closed with a specific error per problem, including any number, date, URL, wiki link or name in a dropped note that the merged text lost. `apply` needs a passing check and your approval (`--yes`, else it lists the items and exits 3). It rewrites inbound `[[links]]`, `![[embeds]]` and relative markdown links, leaves a one-line stub where a note went (nothing is deleted), refuses a file changed since the plan and an existing target, and writes a journal. `undo` puts every file back byte for byte.
 
 Folders that are hidden, hold a `.ignore` file, sit inside a git checkout or `node_modules`, or match an `exclude` glob are skipped.
 
-**Requires** Python 3.10+, nothing else.
+**Requires** Python 3.10+, nothing else; `numpy` and an embeddings endpoint only with `embed_url` set.
 
 **Try it** from `skills/organize-notes` on a copy of the demo:
 
@@ -188,10 +189,12 @@ Exit codes: 0 done, 1 findings (only with `--check`) or a plan that fails check,
 | `exclude` | `[]` | globs for folders or notes to skip, added to the built-in skips; a glob starting with `/` matches the path from the folder you name |
 | `write_headers` | `false` | add `date`, `tags` and `source` to a note that has no header; an existing header is only ever extended with an alias |
 | `near_dup` | `0.8` | shared share of text (5-word runs) that makes two notes near-duplicates |
+| `embed_url`, `embed_model` | off | an OpenAI-compatible base URL (for example `http://localhost:11434/v1`) and model name; set both to turn on the `similar` stage |
+| `similar` | `0.9` | chunk cosine that pairs two notes alike in meaning |
 | `naming` | `kebab-case` | file-name rule: `kebab-case` or `date-prefix` (`2026-03-02-garden-plan`) |
 | `index_heading`, `index_start`, `index_end`, `index_separator`, `index_empty_line`, `index_tags`, `title_keys` | organize defaults | shape of the index block and which header keys name a note |
 
-**Not handled:** moving notes between folders, an AI pass inside the script (the agent that runs it supplies the judgment), and files that are not Markdown (use convert first).
+**Not handled:** moving notes between folders, an AI judge inside the script (the agent that runs it supplies the judgment; the optional embedding model only finds pairs), and files that are not Markdown (use convert first).
 
 **Tests:** `python3 -m pytest skills/organize-notes/tests -q`
 
@@ -239,7 +242,7 @@ Ubuntu 24.04 with Claude Code 2.1.333: installed from this repo as a plugin, and
 sanitize has 31 unit tests (`python3 -m pytest skills/sanitize/tests -q`), covering the demo end to end, each rule
 stage, restore, and the settings errors. convert has 15 tests (`python3 -m pytest skills/convert/tests -q`),
 covering the demo end to end (each file reaches pdftotext, Docling or Whisper), the skip, size and number guards,
-an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 19 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, the plan, the lossless check, apply with its links and stubs, undo, headers and the exit codes. organize-media has 16 tests (`python3 -m pytest skills/organize-media/tests -q`), covering the demo plan, the unsafe edits `check` names, approval, a changed file, the quarantine and `verify`, and an undo that restores the tree byte for byte. Anything else, including macOS and other agents, is untested.
+an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 23 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, the plan, the optional meaning match against a stub endpoint (off, on, down), the lossless check, apply with its links and stubs (relative wiki links included), undo, headers and the exit codes. organize-media has 16 tests (`python3 -m pytest skills/organize-media/tests -q`), covering the demo plan, the unsafe edits `check` names, approval, a changed file, the quarantine and `verify`, and an undo that restores the tree byte for byte. Anything else, including macOS and other agents, is untested.
 
 ## Get help
 

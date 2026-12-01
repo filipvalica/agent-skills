@@ -1,9 +1,12 @@
 {
- "_help": "Copy to ~/.config/agent-skills/organize-notes/settings.json and edit. Relative paths resolve against the folder this file is in. Every key is optional. tags_file: your own tags, one per line, added to assets/tags.txt. exclude: globs for folders or notes to leave alone, added to the built-in skips (hidden folders, .ignore, git checkouts, node_modules). write_headers: add a header (date, tags, source) to a note that has none; an existing header is never edited. naming: kebab-case or date-prefix, the file-name rule plan checks and check enforces. index_*, title_keys: change the index block (marker lines, heading, separator, text for an empty folder, how many tags to list) and which header keys name a note. A glob in exclude that starts with / matches the path from the folder you name. near_dup: share of text two notes need in common to be proposed as near-duplicates (0 to 1).",
+ "_help": "Copy to ~/.config/agent-skills/organize-notes/settings.json and edit. Relative paths resolve against the folder this file is in. Every key is optional. tags_file: your own tags, one per line, added to assets/tags.txt. exclude: globs for folders or notes to leave alone, added to the built-in skips (hidden folders, .ignore, git checkouts, node_modules). write_headers: add a header (date, tags, source) to a note that has none; an existing header is never edited. naming: kebab-case or date-prefix, the file-name rule plan checks and check enforces. index_*, title_keys: change the index block (marker lines, heading, separator, text for an empty folder, how many tags to list) and which header keys name a note. A glob in exclude that starts with / matches the path from the folder you name. near_dup: share of text two notes need in common to be proposed as near-duplicates (0 to 1). embed_url, embed_model: an OpenAI-compatible embeddings endpoint you run (for example http://localhost:11434/v1) and its model; empty turns the similar stage off (the default). similar: chunk cosine (0 to 1) that pairs two notes alike in meaning.",
  "tags_file": "",
  "exclude": [],
  "write_headers": false,
  "near_dup": 0.8,
+ "embed_url": "",
+ "embed_model": "",
+ "similar": 0.9,
  "index_heading": "## In this folder",
  "naming": "kebab-case",
  "index_start": "<!-- organize:index:start -->",

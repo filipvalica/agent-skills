@@ -425,3 +425,129 @@ def test_headers_skip_a_symlinked_note(demo, tmp_path):
     settings.write_text(json.dumps({'write_headers': True}))
     run('tags', demo, settings=settings)
     assert link.is_symlink() and target.read_text() == '# Outside\n\nA note kept elsewhere.\n'
+
+
+# ---------------------------------------------------------------- similar (local embedding model) and relative links
+
+
+def load_module():
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location('organize_mod', SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+@pytest.fixture
+def embed_server():
+    '''A stub OpenAI-compatible embeddings endpoint: harbour and port texts point one way, the rest another.'''
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+            seen.extend(body['input'])
+            data = [
+                {'index': i, 'embedding': [1.0, 0.0] if ('harbour' in t or 'port' in t) else [0.0, 1.0]}
+                for i, t in enumerate(body['input'])
+            ]
+            out = json.dumps({'data': data}).encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(out)
+
+        def log_message(self, *a):
+            pass
+
+    srv = HTTPServer(('localhost', 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f'http://localhost:{srv.server_port}/v1', seen
+    srv.shutdown()
+
+
+def meaning_folder(tmp_path):
+    f = tmp_path / 'notes'
+    (f / 'private').mkdir(parents=True)
+    (f / 'ferry.md').write_text('# Ferry\n\nThe ferry leaves the harbour at 06:30.\n')
+    (f / 'boats.md').write_text('# Boats\n\nBoats depart the port early, before 07:00.\n')
+    (f / 'soup.md').write_text('# Soup\n\nCabbage soup needs two hours on a low heat.\n')
+    (f / 'private/secret.md').write_text('# Secret\n\nA harbour I keep to myself.\n')
+    return f
+
+
+def test_similar_off_by_default_makes_no_network_call(demo, monkeypatch):
+    import urllib.request
+
+    mod = load_module()
+    cfg = dict(mod.DEFAULTS)
+    cfg['tags_file'] = ''
+    cfg['_dir'] = demo
+    monkeypatch.setattr(urllib.request, 'urlopen', lambda *a, **k: pytest.fail('network call with embed_url off'))
+    notes = [mod.Note(p, demo, cfg) for p in sorted(demo.rglob('*.md')) if '.git' not in p.parent.name]
+    kinds = {c['kind'] for c in mod.run_plan(notes, cfg)}
+    assert 'similar' not in kinds and {'same', 'near'} <= kinds
+    rc, out, err = run('plan', demo)
+    assert rc == 0 and 'skipped' not in plan_of(demo)
+    assert 'similar' not in {c['kind'] for c in plan_of(demo)['candidates']}
+
+
+def test_similar_on_pairs_notes_alike_in_meaning_and_check_accepts_a_lossless_merge(tmp_path, embed_server):
+    url, seen = embed_server
+    f = meaning_folder(tmp_path)
+    s = tmp_path / 'settings.json'
+    s.write_text(json.dumps({'embed_url': url, 'embed_model': 'any', 'exclude': ['private']}))
+    rc, out, err = run('plan', f, settings=s)
+    assert rc == 0, err
+    sims = [c for c in plan_of(f)['candidates'] if c['kind'] == 'similar']
+    assert [sorted(c['files']) for c in sims] == [['boats.md', 'ferry.md']], sims
+    assert sims[0]['matched_chunks'] >= 1 and sims[0]['score'] >= 0.9
+    assert seen and not any('to myself' in t for t in seen), 'an excluded note reached the endpoint'
+    keep, drop = sims[0]['keep_suggest'], [x for x in sims[0]['files'] if x != sims[0]['keep_suggest']]
+    merged = (f / 'ferry.md').read_text() + '\n' + (f / 'boats.md').read_text()
+    plan = f / 'plan.json'
+    item = {'id': sims[0]['id'], 'action': 'merge', 'keep': keep, 'drop': drop, 'merged_text': merged, 'reason': 'same'}
+    plan.write_text(json.dumps({'items': [item]}))
+    rc, out, err = run('check', plan, settings=s)
+    assert rc == 0, out + err
+    item['merged_text'] = (f / 'ferry.md').read_text()
+    plan.write_text(json.dumps({'items': [item]}))
+    rc, out, err = run('check', plan, settings=s)
+    assert rc == 1 and 'drops "07" from boats.md' in out
+
+
+def test_similar_down_endpoint_is_skipped_out_loud(demo, tmp_path):
+    s = tmp_path / 'settings.json'
+    s.write_text(json.dumps({'embed_url': 'http://localhost:9/v1', 'embed_model': 'any'}))
+    rc, out, err = run('plan', demo, settings=s)
+    assert rc == 0, err
+    doc = plan_of(demo)
+    assert {'same', 'near', 'conv', 'name'} <= {c['kind'] for c in doc['candidates']}
+    assert doc['skipped'] and doc['skipped'][0].startswith('similar: skipped')
+    assert 'similar: skipped' in err
+
+
+def test_relative_wiki_rename_follows_and_undo_restores(tmp_path):
+    f = tmp_path / 'notes'
+    (f / 'a').mkdir(parents=True)
+    (f / 'b').mkdir()
+    (f / 'b/Old Note.md').write_text('# Old\n\nBody.\n')
+    linker = '[[../b/Old Note]] and [[a/../b/Old Note|x]] and [[../b/Old Note.md#Top]]\n'
+    (f / 'a/linker.md').write_text(linker)
+    before = snapshot(f)
+    run('plan', f)
+    c = next(c for c in plan_of(f)['candidates'] if c['files'] == ['b/Old Note.md'])
+    plan = tmp_path / 'plan.json'
+    item = {'id': c['id'], 'action': 'rename', 'from': 'b/Old Note.md', 'to': 'old-note.md', 'reason': 'rule'}
+    plan.write_text(json.dumps({'items': [item]}))
+    rc, out, err = run('apply', plan, '--yes', '--candidates', f / 'candidates.json', '--folder', f)
+    assert rc == 0, out + err
+    assert (f / 'a/linker.md').read_text() == '[[../b/old-note]] and [[b/old-note|x]] and [[../b/old-note#Top]]\n'
+    journal = next(f.glob('organize-journal-*.json'))
+    assert run('undo', journal)[0] == 0
+    after = {k: v for k, v in snapshot(f).items() if not k.startswith('organize-journal') and k != 'candidates.json'}
+    assert after == {k: v for k, v in before.items()}

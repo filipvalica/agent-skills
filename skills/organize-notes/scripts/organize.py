@@ -6,6 +6,7 @@ organize.py: keep a folder of Markdown notes tidy.
   organize.py index <folder>           README index block per folder
   organize.py tags <folder>            tag check against a fixed list
   organize.py plan <folder>            candidates.json: duplicates, converted copies, names that break the rule
+                                       (with embed_url set, also notes alike in meaning, by a local embedding model)
   organize.py check plan.json          validate a plan an agent wrote (fails closed)
   organize.py apply plan.json [--yes]  merge and rename; asks for approval first (exit 3 without --yes)
   organize.py undo organize-journal-*.json
@@ -32,6 +33,9 @@ DEFAULTS = {
     'exclude': [],
     'write_headers': False,
     'near_dup': 0.8,
+    'embed_url': '',
+    'embed_model': '',
+    'similar': 0.9,
     'naming': 'kebab-case',
     'index_heading': '## In this folder',
     'index_start': '<!-- organize:index:start -->',
@@ -75,6 +79,11 @@ def load_settings(named):
     nd = cfg['near_dup']
     if isinstance(nd, bool) or not isinstance(nd, (int, float)) or not 0 < nd <= 1:
         die('near_dup must be a number above 0 and at most 1')
+    sim = cfg['similar']
+    if isinstance(sim, bool) or not isinstance(sim, (int, float)) or not 0 < sim <= 1:
+        die('similar must be a number above 0 and at most 1')
+    if not isinstance(cfg['embed_url'], str) or not isinstance(cfg['embed_model'], str):
+        die('embed_url and embed_model must be strings')
     if not isinstance(cfg['write_headers'], bool):
         die('write_headers must be true or false')
     if not isinstance(cfg['exclude'], list) or not isinstance(cfg['tags_file'], str):
@@ -392,9 +401,76 @@ def cand_id(kind, files):
     return f'{kind}-' + hashlib.sha1((kind + '|' + '|'.join(sorted(files))).encode()).hexdigest()[:8]
 
 
-def run_plan(notes, cfg):
-    '''Candidates, deterministic and model-free: identical bodies, near-duplicates, converted copies and
-    names that break the naming rule. Each carries a stable id, the files' hashes and its evidence.'''
+def chunks(text, size=1500):
+    '''Paragraph groups of about `size` characters; the unit the embedding model sees.'''
+    out, cur = [], ''
+    for para in re.split(r'\n\s*\n', text):
+        para = para.strip()
+        if cur and len(cur) + len(para) > size:
+            out.append(cur)
+            cur = ''
+        cur = f'{cur}\n\n{para}' if cur else para
+    return [c for c in out + [cur] if c.strip()]
+
+
+def embed(texts, cfg, batch=32):
+    '''Vectors from an OpenAI-compatible embeddings endpoint, such as a model server on this machine.'''
+    import urllib.request
+
+    vecs = []
+    for i in range(0, len(texts), batch):
+        body = json.dumps({'model': cfg['embed_model'], 'input': texts[i : i + batch]}).encode()
+        req = urllib.request.Request(
+            cfg['embed_url'].rstrip('/') + '/embeddings', body, {'Content-Type': 'application/json'}
+        )
+        with urllib.request.urlopen(req, timeout=300) as r:
+            data = json.load(r)['data']
+        vecs += [d['embedding'] for d in sorted(data, key=lambda d: d['index'])]
+    return vecs
+
+
+def note_pairs(owners, M, sim, block=1000):
+    '''{(owner_a, owner_b): [(chunk_i, chunk_j), ...]} for chunk pairs of different owners at cosine >= sim.
+    `owners[i]` names the note of row i of M; rows must be unit length. Works on vectors from any existing index too.'''
+    import numpy as np
+
+    pairs = {}
+    for a in range(0, len(owners), block):
+        r, c = np.nonzero(M[a : a + block] @ M.T >= sim)
+        for i, j in zip(r + a, c, strict=True):
+            if i < j and owners[i] != owners[j]:
+                k, hit = (
+                    ((owners[i], owners[j]), (int(i), int(j)))
+                    if owners[i] < owners[j]
+                    else ((owners[j], owners[i]), (int(j), int(i)))
+                )
+                pairs.setdefault(k, []).append(hit)
+    return pairs
+
+
+def similar_pairs(pool, cfg):
+    '''Pairs of notes that say the same thing in other words, by chunk embeddings. Off unless embed_url is set.'''
+    try:
+        import numpy as np
+    except ImportError:
+        die('embed_url is set but numpy is not installed (pip install numpy)')
+    owners, texts = [], []
+    for n in pool:
+        for c in chunks(n.generated_free()):
+            owners.append(n.rel)
+            texts.append(c)
+    if not texts:
+        return {}
+    M = np.array(embed(texts, cfg), dtype=np.float32)
+    M /= np.linalg.norm(M, axis=1, keepdims=True) + 1e-9
+    pairs = note_pairs(owners, M, cfg['similar'])
+    return {k: (len(v), round(float(max(M[i] @ M[j] for i, j in v)), 3)) for k, v in pairs.items()}
+
+
+def run_plan(notes, cfg, skipped=None):
+    '''Candidates, deterministic: identical bodies, near-duplicates, converted copies and
+    names that break the naming rule, plus notes alike in meaning when embed_url is set. Each carries a stable
+    id, the files' hashes and its evidence.'''
     by_rel = {n.rel: n for n in notes}
     words = {n.rel: n.words() for n in notes if not n.original()}
 
@@ -435,9 +511,11 @@ def run_plan(notes, cfg):
         for i, a in enumerate(rels):
             for b in rels[i + 1 :]:
                 shared[(a, b)] = shared.get((a, b), 0) + 1
+    near = set()
     for (a, b), c in sorted(shared.items()):
         j = c / (len(shingles[a]) + len(shingles[b]) - c)
         if j >= cfg['near_dup']:
+            near.add((min(a, b), max(a, b)))
             keep, other = sorted((by_rel[a], by_rel[b]), key=lambda n: (-len(words[n.rel]), n.rel))
             out.append(
                 cand(
@@ -448,6 +526,29 @@ def run_plan(notes, cfg):
                     only_in_other={other.rel: only_in(other.body, keep.body)},
                 )
             )
+    if cfg['embed_url']:
+        try:
+            found = similar_pairs(pool, cfg)
+        except (OSError, ValueError, KeyError, TypeError) as e:
+            found = {}
+            msg = f'similar: skipped, embeddings endpoint {cfg["embed_url"]} failed: {e}'
+            print(f'organize.py: {msg}', file=sys.stderr)
+            if skipped is not None:
+                skipped.append(msg)
+        for (a, b), (hits, best) in sorted(found.items()):
+            if (a, b) not in near:
+                keep, other = sorted((by_rel[a], by_rel[b]), key=lambda n: (-len(words[n.rel]), n.rel))
+                out.append(
+                    cand(
+                        'similar',
+                        [keep.rel, other.rel],
+                        keep_suggest=keep.rel,
+                        matched_chunks=hits,
+                        score=best,
+                        only_in_other={other.rel: only_in(other.body, keep.body)},
+                        note='same meaning, different words: read both before proposing a merge',
+                    )
+                )
     for n in notes:
         if n.original():
             out.append(
@@ -466,8 +567,11 @@ def run_plan(notes, cfg):
 
 
 def write_candidates(root, notes, cfg, out_path, dry):
-    cands = run_plan(notes, cfg)
+    skipped = []
+    cands = run_plan(notes, cfg, skipped)
     doc = {'version': 1, 'root': str(root), 'naming': cfg['naming'], 'candidates': cands}
+    if skipped:
+        doc['skipped'] = skipped
     if not dry:
         write_bytes(out_path, (json.dumps(doc, indent=1, ensure_ascii=False) + '\n').encode('utf-8'))
     print(f'{"candidates (not written)" if dry else "candidates"}: {len(cands)} -> {out_path}')
@@ -532,7 +636,7 @@ def check_plan(plan, cand, root, cfg):
             continue
         if not isinstance(it.get('reason'), str) or not it['reason'].strip():
             errs.append(f'{iid}: needs a reason')
-        if act == 'merge' and c['kind'] in ('same', 'near'):
+        if act == 'merge' and c['kind'] in ('same', 'near', 'similar'):
             keep, drop, text = it.get('keep'), it.get('drop'), it.get('merged_text')
             if keep not in c['files'] or not strs(drop) or not set(drop) <= set(c['files']) - {keep}:
                 errs.append(f'{iid}: keep and drop must come from the candidate files {c["files"]}, drop without keep')
@@ -581,7 +685,8 @@ def check_plan(plan, cand, root, cfg):
             elif sha(p.read_bytes()) != c['sha256'][src]:
                 errs.append(f'{iid}: {src} changed since the plan was made; run plan again')
         else:
-            errs.append(f'{iid}: action "{act}" does not fit a {c["kind"]} candidate (merge: same, near; rename: name)')
+            kinds = 'merge: same, near, similar; rename: name'
+            errs.append(f'{iid}: action "{act}" does not fit a {c["kind"]} candidate ({kinds})')
     return errs
 
 
@@ -627,9 +732,17 @@ def rewrite_links(text, here, moves, unique):
         if posixpath.basename(old[:-3]).casefold() in unique:
             wiki.setdefault(posixpath.basename(old[:-3]).casefold(), posixpath.basename(new[:-3]))
 
+    folded = {k.casefold(): v for k, v in moves.items()}
+
     def w(m):
         target = m[2].strip()
-        new = wiki.get((target[:-3] if target.endswith('.md') else target).casefold())
+        t = target[:-3] if target.endswith('.md') else target
+        if t.startswith(('./', '../')):
+            dest = folded.get(posixpath.normpath(posixpath.join(posixpath.dirname(here), t)).casefold() + '.md')
+            new = dest and posixpath.relpath(dest[:-3], posixpath.dirname(here) or '.')
+            new = new if not new or new.startswith('../') else './' + new
+        else:
+            new = wiki.get(posixpath.normpath(t).casefold() if '/' in t else t.casefold())
         return m[0] if new is None else f'{m[1]}[[{new}{m[3] or ""}{m[4] or ""}]]'
 
     def md(m):
