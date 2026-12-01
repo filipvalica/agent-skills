@@ -157,6 +157,9 @@ def folders(root, cfg, skip_files):
 
 def write_if_changed(path, data):
     '''Write bytes through a temp file; do nothing when the content is the same.'''
+    if path.is_symlink():
+        print(f'skipped (symlink, left as is): {path}', file=sys.stderr)
+        return False
     if path.is_file() and path.read_bytes() == data:
         return False
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.organize-')
@@ -353,6 +356,8 @@ def main(argv=None):
         if cmd == 'tags' or a.dry_run:
             print(text, end='')
         else:
+            if report.exists() and not report.read_bytes().startswith(b'# Organize report'):
+                die(f'{report} exists and was not written by organize; pass --report to write elsewhere')
             report.parent.mkdir(parents=True, exist_ok=True)
             write_if_changed(report, text.encode('utf-8'))
             print(f'report: {report}')

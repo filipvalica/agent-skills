@@ -9,7 +9,7 @@ allowed-tools: Bash Read
 Run `scripts/organize.py` (relative to this skill's folder) on a folder of `.md` notes. It never moves, renames,
 merges or deletes a note. Settings: `--settings FILE`, else `$ORGANIZE_NOTES_SETTINGS`, else
 `~/.config/agent-skills/organize-notes/settings.json`; every key is described in `settings.example.json`.
-Exit codes: 0 done, 1 findings (only with `--check`), 2 bad usage or a named settings file that is missing.
+Exit codes: 0 done, 1 findings (only with `--check`), 2 bad usage, a named settings file that is missing, or an `organize-report.md` it did not write (it never overwrites one; pass `--report`). Symlinked notes and READMEs are left as they are.
 
 ```bash
 scripts/organize.py --dry-run <folder>   # print what would change, write nothing

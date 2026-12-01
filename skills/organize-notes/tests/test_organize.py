@@ -192,3 +192,22 @@ def test_exit_codes(demo, tmp_path):
     clean.mkdir()
     (clean / 'a.md').write_text('---\ntags: [garden]\n---\n\n# Alpha\n\nOne short note.\n')
     assert run(clean, '--check')[0] == 0
+
+
+def test_never_modifies_a_report_file_the_user_wrote(demo):
+    mine = demo / 'organize-report.md'
+    mine.write_text('# My own report\n\nKeep this.\n')
+    code, _, err = run(demo)
+    assert code == 2 and 'not written by organize' in err
+    assert mine.read_text() == '# My own report\n\nKeep this.\n'
+
+
+def test_never_modifies_headers_skip_a_symlinked_note(demo, tmp_path):
+    target = tmp_path / 'outside.md'
+    target.write_text('# Outside\n\nA note kept elsewhere.\n')
+    link = demo / 'link.md'
+    link.symlink_to(target)
+    settings = tmp_path / 'on.json'
+    settings.write_text(json.dumps({'write_headers': True}))
+    run('tags', demo, settings=settings)
+    assert link.is_symlink() and target.read_text() == '# Outside\n\nA note kept elsewhere.\n'
