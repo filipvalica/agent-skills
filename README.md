@@ -1,6 +1,6 @@
 # agent-skills
 
-Claude Code skills that hide names and numbers in a document before an AI reads it, and turn files into Markdown.
+Claude Code skills that hide names and numbers in a document before an AI reads it, turn files into Markdown, and keep a notes folder tidy.
 They also work in other agents that read the [Agent Skills](https://agentskills.io) format.
 
 Status: new. Settings keys may still change.
@@ -9,6 +9,7 @@ Status: new. Settings keys may still change.
 |---|---|
 | [sanitize](skills/sanitize) | Swaps company, people, project and money values in a document for numbered placeholders before an AI reads it, and puts them back afterwards. |
 | [convert](skills/convert) | Turns documents, scans and recordings into Markdown, cheapest tool first: pdftotext for PDFs with text, Docling for scans and Office files, Whisper for audio and video. |
+| [organize-notes](skills/organize-notes) | Keeps a folder of Markdown notes tidy: a README index in each folder, a tag check against your fixed list, and merge proposals for duplicates. Never moves or deletes a note. |
 
 ## Install
 
@@ -150,13 +151,50 @@ read (.doc, .ppt, .rtf, .epub). Convert those to .docx or .pptx first, for examp
 **Tests:** `python3 -m pytest skills/convert/tests -q` (needs `pypdf`; the demo test is skipped without Docling and
 Whisper).
 
+## organize-notes
+
+Point it at a folder of Markdown notes. It keeps the folder tidy and changes nothing you wrote.
+
+- **Index:** each folder's `README.md` gets a generated list of its notes between `organize:index` markers, placed above a `## Related` heading if there is one. Text outside the markers is never touched, and a second run writes nothing.
+- **Tags:** notes with no tags, and tags that are not on your list, with the closest allowed tag.
+- **Duplicates:** identical notes, near-duplicates (80% shared text by default) and a `.md` that was converted from a `.pdf`, `.docx` or `.pptx` beside it. Each proposal says which note to keep and which numbers, dates and URLs exist only in the other, so a merge loses nothing. Proposals go to `organize-report.md`; nothing is moved, merged or deleted.
+
+Folders that are hidden, hold a `.ignore` file, sit inside a git checkout or `node_modules`, or match an `exclude` glob are skipped.
+
+**Requires** Python 3.10+, nothing else.
+
+**Try it** from `skills/organize-notes` on a copy of the demo:
+
+```bash
+cp -r demo /tmp/demo-notes
+python3 scripts/organize.py --dry-run /tmp/demo-notes   # print what would change
+python3 scripts/organize.py /tmp/demo-notes             # index, tags and dupes; report in /tmp/demo-notes/organize-report.md
+python3 scripts/organize.py tags /tmp/demo-notes        # one pass: index, tags or dupes
+```
+
+Exit codes: 0 done, 1 findings (only with `--check`, for CI or cron), 2 bad usage or a named settings file that is missing.
+
+**Set it up:** copy `settings.example.json` to `~/.config/agent-skills/organize-notes/settings.json` (or pass `--settings FILE`, or set `ORGANIZE_NOTES_SETTINGS`).
+
+| Key | Default | |
+|---|---|---|
+| `tags_file` | none | your own tags, one per line, added to the shipped `assets/tags.txt` |
+| `exclude` | `[]` | globs for folders or notes to skip, added to the built-in skips |
+| `write_headers` | `false` | add `date`, `tags` and `source` to a note that has no header; an existing header is never edited |
+| `near_dup` | `0.8` | shared share of text (5-word runs) that makes two notes near-duplicates |
+| `index_heading` | `## In this folder` | heading above a newly created index block |
+
+**Not handled:** moving or renaming files, wiki links, an AI pass over the notes, and files that are not Markdown (use convert first).
+
+**Tests:** `python3 -m pytest skills/organize-notes/tests -q`
+
 ## Tested on
 
 Ubuntu 24.04 with Claude Code 2.1.333: installed from this repo as a plugin, and both demos run from a fresh clone.
 sanitize has 31 unit tests (`python3 -m pytest skills/sanitize/tests -q`), covering the demo end to end, each rule
 stage, restore, and the settings errors. convert has 14 tests (`python3 -m pytest skills/convert/tests -q`),
 covering the demo end to end (each file reaches pdftotext, Docling or Whisper), the skip, size and number guards,
-an ignore marker above a named file, failed writes, the output cap and the settings lookup. Anything else, including macOS and other agents, is untested.
+an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 11 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, duplicate proposals, headers and the exit codes. Anything else, including macOS and other agents, is untested.
 
 ## Get help
 

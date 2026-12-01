@@ -4,17 +4,18 @@
     "name": "filipvalica"
   },
   "metadata": {
-    "description": "Skills for AI agents: sanitize documents before an AI reads them, and convert documents and recordings to Markdown."
+    "description": "Skills for AI agents: sanitize documents before an AI reads them, convert documents and recordings to Markdown, and keep a notes folder organized."
   },
   "plugins": [
     {
       "name": "agent-skills",
-      "description": "The sanitize and convert skills.",
+      "description": "The sanitize, convert and organize-notes skills.",
       "source": "./",
       "strict": false,
       "skills": [
         "./skills/sanitize",
-        "./skills/convert"
+        "./skills/convert",
+        "./skills/organize-notes"
       ]
     }
   ]

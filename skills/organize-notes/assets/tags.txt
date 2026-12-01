@@ -1,0 +1,11 @@
+# One tag per line. Lines starting with # are ignored. Your own list goes in a file named by "tags_file".
+garden
+workshop
+recipes
+home
+travel
+finance
+health
+reading
+projects
+reference
