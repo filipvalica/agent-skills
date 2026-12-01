@@ -9,7 +9,7 @@ allowed-tools: Bash Read
 Run `scripts/convert.sh` (relative to this skill's folder) on a file or folder. Each source gets a Markdown
 file beside it; existing ones are skipped. Settings: `--settings=FILE`, else `$CONVERT_SETTINGS`, else
 `~/.config/agent-skills/convert/settings.conf`; every key is described in `settings.example.conf`. Exit codes: 0 every
-file converted or skipped, 1 at least one file failed, 2 usage or settings error (a named settings file is missing).
+file converted, skipped or dropped, 1 at least one file failed, 2 usage or settings error (a named settings file is missing).
 
 ```bash
 scripts/convert.sh --dry-run <path>   # show what would happen, change nothing

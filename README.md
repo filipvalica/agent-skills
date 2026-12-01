@@ -133,9 +133,11 @@ already have their Markdown are skipped, so it is safe to run from cron.
 | `--mem=SIZE` | none | shared RAM cap for Docling, e.g. `8G` (needs systemd) |
 | `--settings=FILE` | | settings file to use instead of the default location |
 
-Exit codes: 0 every file converted or skipped, 1 a file failed, 2 a usage or settings error.
+Exit codes: 0 every file converted, skipped or dropped (output over the cap), 1 a file failed, 2 a usage or
+settings error.
 
-To skip a folder, put an empty `.ignore` file in it. To skip one file, put `[.ignore]` in its name.
+To skip a folder, put an empty `.ignore` file in it. To skip one file, put `[.ignore]` in its name. Two sources
+with the same name and different extensions (`notes.txt`, `notes.pdf`) share one `notes.md`; rename one first.
 
 **Set it up:** copy `settings.example.conf` to `~/.config/agent-skills/convert/settings.conf` (or pass
 `--settings=FILE`, or set `CONVERT_SETTINGS`) and uncomment what you change. `SKIP_NAME_PATTERNS` adds your own
@@ -152,9 +154,9 @@ Whisper).
 
 Ubuntu 24.04 with Claude Code 2.1.333: installed from this repo as a plugin, and both demos run from a fresh clone.
 sanitize has 31 unit tests (`python3 -m pytest skills/sanitize/tests -q`), covering the demo end to end, each rule
-stage, restore, and the settings errors. convert has 11 tests (`python3 -m pytest skills/convert/tests -q`),
-covering the demo end to end (each file reaches pdftotext, Docling or Whisper), the skip and size guards, failed
-writes, the output cap and the settings lookup. Anything else, including macOS and other agents, is untested.
+stage, restore, and the settings errors. convert has 14 tests (`python3 -m pytest skills/convert/tests -q`),
+covering the demo end to end (each file reaches pdftotext, Docling or Whisper), the skip, size and number guards,
+an ignore marker above a named file, failed writes, the output cap and the settings lookup. Anything else, including macOS and other agents, is untested.
 
 ## Get help
 

@@ -189,3 +189,28 @@ def test_settings_add_to_shipped_skip_list(skill, tmp_path):
 def test_example_settings_run_the_demo_as_is(skill):
     rc, out, _ = run(skill, '--dry-run', 'demo', settings=skill / 'settings.example.conf')
     assert rc == 0 and out.count('plan ') == 4
+
+
+def test_ignore_marker_above_a_named_file_or_subfolder(skill, tmp_path):
+    '''A marker counts when a file or subfolder inside the marked folder is named directly.'''
+    (tmp_path / 'private/sub').mkdir(parents=True)
+    (tmp_path / 'private/.ignore').touch()
+    (tmp_path / 'private/a.txt').write_text('x')
+    (tmp_path / 'private/sub/b.txt').write_text('x')
+    _, out, _ = run(skill, str(tmp_path / 'private/a.txt'), str(tmp_path / 'private/sub'))
+    assert out.count('skip ignored folder') == 2
+    assert not list(tmp_path.rglob('*.md'))
+
+
+def test_bad_number_stops_the_run(skill):
+    for flag in ('--max-size=20M', '--max-output=', '--jobs=0'):
+        rc, _, err = run(skill, flag, 'demo')
+        assert rc == 2 and 'bad value' in err, flag
+
+
+def test_text_copy_obeys_the_output_cap(skill, tmp_path):
+    (tmp_path / 't').mkdir()
+    (tmp_path / 't/big.txt').write_text('y' * (2 * 1048576))
+    _, out, _ = run(skill, '--max-size=10', '--max-output=1', str(tmp_path / 't'))
+    assert 'drop copy output over 1MB' in out
+    assert not list((tmp_path / 't').glob('*.md*'))
