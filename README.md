@@ -9,7 +9,8 @@ Status: new. Settings keys may still change.
 |---|---|
 | [sanitize](skills/sanitize) | Swaps company, people, project and money values in a document for numbered placeholders before an AI reads it, and puts them back afterwards. |
 | [convert](skills/convert) | Turns documents, scans and recordings into Markdown, cheapest tool first: pdftotext for PDFs with text, Docling for scans and Office files, Whisper for audio and video. |
-| [organize-notes](skills/organize-notes) | Keeps a folder of Markdown notes tidy: a README index in each folder, a tag check against your fixed list, and merge proposals for duplicates. Never moves or deletes a note. |
+| [organize-notes](skills/organize-notes) | Keeps a folder of Markdown notes tidy: a README index in each folder, a tag check against your fixed list, and duplicate merges and renames through a checked, approved plan with undo. Never deletes a note. |
+| [organize-media](skills/organize-media) | Cleans up a library of books, audiobooks, music, downloads or a drive dump: finds junk, exact duplicates and scene-tagged names, moves files into a category tree, quarantines instead of deleting, and can undo the whole run. |
 
 ## Install
 
@@ -153,11 +154,12 @@ Whisper).
 
 ## organize-notes
 
-Point it at a folder of Markdown notes. It keeps the folder tidy and changes nothing you wrote.
+Point it at a folder of Markdown notes. It indexes and tag-checks without changing what you wrote, and it merges duplicates and fixes file names only through a plan your agent writes, a script checks and you approve.
 
 - **Index:** each folder's `README.md` gets a generated list of its notes between `organize:index` markers, placed above a `## Related` heading if there is one. Text outside the markers is never touched, and a second run writes nothing.
 - **Tags:** notes with no tags, and tags that are not on your list, with the closest allowed tag.
-- **Duplicates:** identical notes, near-duplicates (80% shared text by default) and a `.md` that was converted from a `.pdf`, `.docx` or `.pptx` beside it. Each proposal says which note to keep and which numbers, dates and URLs exist only in the other, so a merge loses nothing. Proposals go to `organize-report.md`; nothing is moved, merged or deleted.
+- **Plan:** `plan` writes `candidates.json`: identical notes, near-duplicates (80% shared text by default), a `.md` converted from a `.pdf`, `.docx` or `.pptx` beside it, and names that break your naming rule (`kebab-case` or `date-prefix`). Each has a stable id, the files' hashes and its evidence, including the numbers, dates and URLs only the other note holds. No model runs.
+- **Check, apply, undo:** your agent reads the candidates and writes `plan.json` (`SKILL.md` has the rubric and schema): merge, or rename. `check` fails closed with a specific error per problem, including any number, date, URL, wiki link or name in a dropped note that the merged text lost. `apply` needs a passing check and your approval (`--yes`, else it lists the items and exits 3). It rewrites inbound `[[links]]`, `![[embeds]]` and relative markdown links, leaves a one-line stub where a note went (nothing is deleted), refuses a file changed since the plan and an existing target, and writes a journal. `undo` puts every file back byte for byte.
 
 Folders that are hidden, hold a `.ignore` file, sit inside a git checkout or `node_modules`, or match an `exclude` glob are skipped.
 
@@ -168,25 +170,66 @@ Folders that are hidden, hold a `.ignore` file, sit inside a git checkout or `no
 ```bash
 cp -r demo /tmp/demo-notes
 python3 scripts/organize.py --dry-run /tmp/demo-notes   # print what would change
-python3 scripts/organize.py /tmp/demo-notes             # index, tags and dupes; report in /tmp/demo-notes/organize-report.md
-python3 scripts/organize.py tags /tmp/demo-notes        # one pass: index, tags or dupes
+python3 scripts/organize.py /tmp/demo-notes             # index, tags and plan; candidates in /tmp/demo-notes/candidates.json
+python3 scripts/organize.py check /tmp/demo-notes/plan.json   # after your agent writes plan.json
+python3 scripts/organize.py apply /tmp/demo-notes/plan.json --yes
+python3 scripts/organize.py undo /tmp/demo-notes/organize-journal-*.json
 ```
 
-Exit codes: 0 done, 1 findings (only with `--check`, for CI or cron), 2 bad usage or a named settings file that is missing.
+Exit codes: 0 done, 1 findings (only with `--check`) or a plan that fails check, 2 bad usage or a named settings file that is missing, 3 apply waiting for approval.
 
 **Set it up:** copy `settings.example.json` to `~/.config/agent-skills/organize-notes/settings.json` (or pass `--settings FILE`, or set `ORGANIZE_NOTES_SETTINGS`).
 
 | Key | Default | |
 |---|---|---|
 | `tags_file` | none | your own tags, one per line, added to the shipped `assets/tags.txt` |
-| `exclude` | `[]` | globs for folders or notes to skip, added to the built-in skips |
-| `write_headers` | `false` | add `date`, `tags` and `source` to a note that has no header; an existing header is never edited |
+| `exclude` | `[]` | globs for folders or notes to skip, added to the built-in skips; a glob starting with `/` matches the path from the folder you name |
+| `write_headers` | `false` | add `date`, `tags` and `source` to a note that has no header; an existing header is only ever extended with an alias |
 | `near_dup` | `0.8` | shared share of text (5-word runs) that makes two notes near-duplicates |
-| `index_heading` | `## In this folder` | heading above a newly created index block |
+| `naming` | `kebab-case` | file-name rule: `kebab-case` or `date-prefix` (`2026-03-02-garden-plan`) |
+| `index_heading`, `index_start`, `index_end`, `index_separator`, `index_empty_line`, `index_tags`, `title_keys` | organize defaults | shape of the index block and which header keys name a note |
 
-**Not handled:** moving or renaming files, wiki links, an AI pass over the notes, and files that are not Markdown (use convert first).
+**Not handled:** moving notes between folders, an AI pass inside the script (the agent that runs it supplies the judgment), and files that are not Markdown (use convert first).
 
 **Tests:** `python3 -m pytest skills/organize-notes/tests -q`
+
+## organize-media
+
+Point it at a folder of books, audiobooks, music, downloads or a copied drive. The agent plans the clean-up, you approve it, and a journal lets you undo it.
+
+- **Plan:** `plan` snapshots the folder and proposes junk (advert texts, `.url`, `.nfo`, `Thumbs.db`, zero-byte files), exact duplicates (by content, with the copy it keeps) and scene-tagged names. The agent edits that plan to add the category tree and to collapse folders that wrap a single file.
+- **Check:** `check` fails closed on a path outside the snapshot, a file touched twice, an existing target, a changed extension, a kept copy that is also quarantined, and any file that changed since the plan.
+- **Apply and undo:** nothing is deleted; junk and duplicates move to a flat quarantine folder in the library. `apply` asks for approval (`--yes`) and writes a journal; `undo` restores the tree exactly. `verify` proves every quarantined copy still has a twin.
+
+Folders another tool manages (a TV or movie manager) go in the `exclude` setting and are never touched. `references/` holds the naming and sorting rules for books, audiobooks, music and downloads.
+
+**Requires** Python 3.10+, nothing else.
+
+**Try it** from `skills/organize-media` on a copy of the demo:
+
+```bash
+cp -r demo /tmp/demo-media
+python3 scripts/organize.py inventory /tmp/demo-media
+python3 scripts/organize.py --settings settings.example.json plan /tmp/demo-media --out /tmp/plan.json
+python3 scripts/organize.py --settings settings.example.json check /tmp/plan.json
+python3 scripts/organize.py --settings settings.example.json apply /tmp/plan.json --yes
+python3 scripts/organize.py --settings settings.example.json undo /tmp/organize-media-journal-*.json --yes
+```
+
+Exit codes: 0 done, 1 check or verify failed, 2 bad usage or a named settings file that is missing, 3 approval needed.
+
+**Set it up:** copy `settings.example.json` to `~/.config/agent-skills/organize-media/settings.json` (or pass `--settings FILE`, or set `ORGANIZE_MEDIA_SETTINGS`).
+
+| Key | Default | |
+|---|---|---|
+| `exclude` | `[]` | globs, relative to the folder, for folders to leave alone |
+| `quarantine_dir` | `_cleanup_quarantine` | folder name inside the library for junk and duplicates |
+| `junk_names`, `junk_exts`, `junk_patterns` | `[]` | more junk, added to `assets/junk.json` |
+| `release_tokens` | `[]` | more release-tag words, added to `assets/release-tokens.txt` |
+
+**Not handled:** deleting, extracting archives, tag lookup from a music or book database, and near-duplicates (the same song at two bitrates); those are listed for a person to decide.
+
+**Tests:** `python3 -m pytest skills/organize-media/tests -q`
 
 ## Tested on
 
@@ -194,7 +237,7 @@ Ubuntu 24.04 with Claude Code 2.1.333: installed from this repo as a plugin, and
 sanitize has 31 unit tests (`python3 -m pytest skills/sanitize/tests -q`), covering the demo end to end, each rule
 stage, restore, and the settings errors. convert has 14 tests (`python3 -m pytest skills/convert/tests -q`),
 covering the demo end to end (each file reaches pdftotext, Docling or Whisper), the skip, size and number guards,
-an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 11 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, duplicate proposals, headers and the exit codes. Anything else, including macOS and other agents, is untested.
+an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 19 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, the plan, the lossless check, apply with its links and stubs, undo, headers and the exit codes. organize-media has 16 tests (`python3 -m pytest skills/organize-media/tests -q`), covering the demo plan, the unsafe edits `check` names, approval, a changed file, the quarantine and `verify`, and an undo that restores the tree byte for byte. Anything else, including macOS and other agents, is untested.
 
 ## Get help
 
