@@ -1,0 +1,27 @@
+# Detective backstop for the local hooks: a client can skip them with --no-verify, this cannot be skipped.
+# Needs no secrets. Private-term scanning stays on the maintainer's machine; CI checks what any fork can check.
+name: scan
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: generic check
+        run: |
+          if git grep -nIE '^(doc_id|rag_weight|partition|document_type):' -- . ':!hooks' ':!.github'; then
+            echo "notes-vault header key in a tracked file"; exit 1
+          fi
+          if git log --format=%B | grep -iE '^(co-authored-by|claude-session):|generated with \[?claude'; then
+            echo "AI attribution in a commit message"; exit 1
+          fi

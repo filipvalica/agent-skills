@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# Blocks a commit whose staged files hold a private term, a notes-vault header key or a secret.
+# Install once per clone: scripts/setup-hooks.sh. Rules and your own scanner: hooks/scan-lib.sh.
+set -uo pipefail
+# shellcheck source=hooks/scan-lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/scan-lib.sh"
+cd "$(git rev-parse --show-toplevel)"
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+[[ -f .public-scan-allow ]] && cp .public-scan-allow "$tmp/"
+while IFS= read -r -d '' p; do
+	mkdir -p "$tmp/$(dirname -- "$p")"
+	git show ":$p" >"$tmp/$p" 2>/dev/null || true
+done < <(git diff --cached --name-only --diff-filter=ACMR -z)
+
+scan_dir "$tmp" || {
+	echo "pre-commit: commit blocked. Fix the lines above; do not use --no-verify to get past a private term." >&2
+	exit 1
+}

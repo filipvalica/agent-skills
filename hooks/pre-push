@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Scans every commit about to be pushed, files and message, not only the last one. For a new branch that
+# means every commit no remote has yet. Install once per clone: scripts/setup-hooks.sh.
+set -uo pipefail
+# shellcheck source=hooks/scan-lib.sh
+source "$(dirname -- "${BASH_SOURCE[0]}")/scan-lib.sh"
+cd "$(git rev-parse --show-toplevel)"
+zero=0000000000000000000000000000000000000000
+
+fail=0
+while read -r _ local_sha _ remote_sha; do
+	[[ "$local_sha" == "$zero" ]] && continue # deleting a branch
+	if [[ "$remote_sha" == "$zero" ]] || ! git cat-file -e "$remote_sha^{commit}" 2>/dev/null; then
+		range=("$local_sha" --not --remotes)
+	else
+		range=("$remote_sha..$local_sha")
+	fi
+	for c in $(git rev-list "${range[@]}"); do
+		tmp=$(mktemp -d)
+		export_commit "$c" "$tmp"
+		scan_dir "$tmp" >&2 || {
+			echo "pre-push: commit ${c:0:10} blocked (paths above are inside that commit)." >&2
+			fail=1
+		}
+		rm -rf "$tmp"
+	done
+done
+exit $fail
