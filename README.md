@@ -139,7 +139,9 @@ Exit codes: 0 every file converted, skipped or dropped (output over the cap), 1 
 settings error.
 
 To skip a folder, put an empty `.ignore` file in it. To skip one file, put `[.ignore]` in its name. Two sources
-with the same name and different extensions (`notes.txt`, `notes.pdf`) share one `notes.md`; rename one first.
+with the same name and different extensions (`notes.txt`, `notes.pdf`) each keep their extension in the output
+name (`notes.txt.md`, `notes.pdf.md`); a file alone with its name gets plain `notes.md`, and an existing
+`notes.md` still counts as converted for both.
 
 **Set it up:** copy `settings.example.conf` to `~/.config/agent-skills/convert/settings.conf` (or pass
 `--settings=FILE`, or set `CONVERT_SETTINGS`) and uncomment what you change. `SKIP_NAME_PATTERNS` adds your own
@@ -235,7 +237,7 @@ Exit codes: 0 done, 1 check or verify failed, 2 bad usage or a named settings fi
 
 Ubuntu 24.04 with Claude Code 2.1.333: installed from this repo as a plugin, and both demos run from a fresh clone.
 sanitize has 31 unit tests (`python3 -m pytest skills/sanitize/tests -q`), covering the demo end to end, each rule
-stage, restore, and the settings errors. convert has 14 tests (`python3 -m pytest skills/convert/tests -q`),
+stage, restore, and the settings errors. convert has 15 tests (`python3 -m pytest skills/convert/tests -q`),
 covering the demo end to end (each file reaches pdftotext, Docling or Whisper), the skip, size and number guards,
 an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 19 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, the plan, the lossless check, apply with its links and stubs, undo, headers and the exit codes. organize-media has 16 tests (`python3 -m pytest skills/organize-media/tests -q`), covering the demo plan, the unsafe edits `check` names, approval, a changed file, the quarantine and `verify`, and an undo that restores the tree byte for byte. Anything else, including macOS and other agents, is untested.
 

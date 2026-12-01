@@ -9,7 +9,8 @@ tool is missing.
 Guards: each demo file reaches the right engine; ignore markers, an existing .md, an oversize
 file, an unsupported type and a dry run are skipped with their reason; a failed write is reported
 and fails the run; output over the cap is deleted; a named settings file that is missing is an
-error; settings add to the shipped skip list instead of replacing it.
+error; settings add to the shipped skip list instead of replacing it; two sources with one name
+keep their extensions in the output name.
 '''
 
 import os, shutil, subprocess
@@ -214,3 +215,24 @@ def test_text_copy_obeys_the_output_cap(skill, tmp_path):
     _, out, _ = run(skill, '--max-size=10', '--max-output=1', str(tmp_path / 't'))
     assert 'drop copy output over 1MB' in out
     assert not list((tmp_path / 't').glob('*.md*'))
+
+
+def test_shared_name_keeps_each_extension(skill, tmp_path):
+    '''notes.txt and notes.pdf would both write notes.md: each keeps its extension instead.'''
+    t = tmp_path / 's'
+    t.mkdir()
+    (t / 'notes.txt').write_text('plain notes')
+    shutil.copy(DEMO_PDF, t / 'notes.pdf')
+    shutil.copy(DEMO_PDF, t / 'notes.backup.pdf')
+    (t / 'alone.txt').write_text('x')
+    rc, _, _ = run(skill, str(t))
+    assert rc == 0
+    assert sorted(p.name for p in t.glob('*.md')) == ['alone.md', 'notes.backup.md', 'notes.pdf.md', 'notes.txt.md']
+    assert (t / 'notes.txt.md').read_text() == 'plain notes'
+    _, out, _ = run(skill, str(t))
+    assert out.count('skip already converted') == 4
+    (t / 'old.txt').write_text('x')
+    (t / 'old.html').write_text('<p>x</p>')
+    (t / 'old.md').write_text('converted before')
+    _, out, _ = run(skill, '--dry-run', str(t))
+    assert out.count('skip already converted') == 6 and 'plan' not in out

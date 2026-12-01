@@ -9,7 +9,8 @@
 # Usage: convert.sh [--dry-run] [--jobs=N] [--max-size=MB] [--max-output=MB] [--mem=SIZE]
 #                   [--settings=FILE] <file|folder>...
 #
-# Output sits next to each source file. A file that already has its .md is skipped, so reruns
+# Output sits next to each source file as <name>.md; when two sources share a name (notes.pdf,
+# notes.docx) each keeps its extension (notes.pdf.md, notes.docx.md). A file that already has its .md is skipped, so reruns
 # are cheap. One line per file on stdout: "<status> <engine-or-reason>: <path>", where status is
 # done, plan (dry run), skip, drop (output over the cap, deleted) or fail.
 # Exit codes: 0 every file converted, skipped or dropped; 1 at least one file failed; 2 usage or settings error.
@@ -170,7 +171,7 @@ check_output() {
 }
 
 convert_media() {
-	local f="$1" out="${1%.*}.transcript.md" tmp txt
+	local f="$1" out="$2" tmp txt
 	command -v "$WHISPER_BIN" >/dev/null || {
 		report fail "whisper not installed" "$f"
 		return
@@ -204,6 +205,26 @@ convert_docling() {
 	rm -rf "$tmp"
 }
 
+# Two sources with one stem (notes.pdf, notes.docx) would share one notes.md, so each keeps its
+# extension in the output name instead (notes.pdf.md). A file alone with its stem keeps notes.md,
+# and so does a pair whose notes.md already exists, so nothing converted before is redone.
+out_path() {
+	local f="$1" suffix="$2" g e
+	shift 2
+	[[ -e "${f%.*}$suffix" ]] && {
+		printf '%s\n' "${f%.*}$suffix"
+		return
+	}
+	for g in "${f%.*}".*; do
+		e="${g##*.}"
+		if [[ "$g" != "$f" && "${g%.*}" == "${f%.*}" && " $* " == *" ${e,,} "* ]]; then
+			printf '%s\n' "$f$suffix"
+			return
+		fi
+	done
+	printf '%s\n' "${f%.*}$suffix"
+}
+
 # Text-layer test: at least PDF_MIN_CHARS_PER_PAGE characters per page. Real libraries split
 # cleanly here: scans sit near zero, born-digital PDFs far above. An encrypted PDF makes both
 # tools fail, which reads as "no text layer" and falls through to Docling.
@@ -232,7 +253,8 @@ convert_one() {
 	}
 
 	if [[ " ${MEDIA_EXTS[*]} " == *" $ext "* ]]; then
-		[[ -f "${f%.*}.transcript.md" ]] && {
+		out=$(out_path "$f" .transcript.md "${MEDIA_EXTS[@]}")
+		[[ -f "$out" ]] && {
 			report skip "already converted" "$f"
 			return
 		}
@@ -240,11 +262,11 @@ convert_one() {
 			report plan whisper "$f"
 			return
 		}
-		convert_media "$f"
+		convert_media "$f" "$out"
 		return
 	fi
 
-	out="${f%.*}.md"
+	out=$(out_path "$f" .md "${DOC_EXTS[@]}")
 	[[ -f "$out" ]] && {
 		report skip "already converted" "$f"
 		return
