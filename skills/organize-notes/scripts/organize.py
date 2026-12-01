@@ -1,26 +1,30 @@
 #!/usr/bin/env python3
 '''
-organize.py: keep a folder of Markdown notes tidy without moving anything.
+organize.py: keep a folder of Markdown notes tidy.
 
-  organize.py <folder>            all three passes
-  organize.py index <folder>      README index block per folder
-  organize.py tags <folder>       tag check against a fixed list
-  organize.py dupes <folder>      merge proposals, written to organize-report.md
-    --dry-run  --check  --settings FILE  --report PATH
+  organize.py <folder>                 index, tags and plan
+  organize.py index <folder>           README index block per folder
+  organize.py tags <folder>            tag check against a fixed list
+  organize.py plan <folder>            candidates.json: duplicates, converted copies, names that break the rule
+  organize.py check plan.json          validate a plan an agent wrote (fails closed)
+  organize.py apply plan.json [--yes]  merge and rename; asks for approval first (exit 3 without --yes)
+  organize.py undo organize-journal-*.json
+    --dry-run  --check  --settings FILE  --out PATH  --candidates PATH  --folder DIR  --journal PATH
 
-Notes are never moved, renamed, merged or deleted. The only files written are README index blocks, the
-report and, when "write_headers" is on, a header added to a note that has none. Exit codes: 0 done,
-1 findings with --check, 2 bad usage or a named settings file that is missing.
+index, tags and plan never move or change a note beyond README index blocks (and a header with
+"write_headers"). Only apply changes notes, and only what a checked, approved plan names; it keeps a
+journal so undo restores every byte. Exit codes: 0 done, 1 findings (--check), a plan that fails check or an
+undo that finds a changed file, 2 bad usage or a missing settings file, 3 apply waiting for approval.
 '''
 
-import argparse, difflib, fnmatch, json, os, re, sys, tempfile
+import argparse, base64, difflib, fnmatch, hashlib, json, os, posixpath, re, sys, tempfile, unicodedata
 from datetime import datetime
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 SKILL = Path(__file__).resolve().parent.parent
-START, END = '<!-- organize:index:start -->', '<!-- organize:index:end -->'
-REPORT = 'organize-report.md'
+CANDIDATES = 'candidates.json'
+STUB = '<!-- organize:moved -->'
 BOM = chr(0xFEFF)
 SOURCE_EXTS = ('.pdf', '.docx', '.pptx')
 DEFAULTS = {
@@ -28,11 +32,24 @@ DEFAULTS = {
     'exclude': [],
     'write_headers': False,
     'near_dup': 0.8,
+    'naming': 'kebab-case',
     'index_heading': '## In this folder',
+    'index_start': '<!-- organize:index:start -->',
+    'index_end': '<!-- organize:index:end -->',
+    'index_separator': ' - ',
+    'index_empty_line': '',
+    'index_tags': 0,
+    'title_keys': ['title'],
 }
 HEADER_RE = re.compile(r'\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)', re.DOTALL)
 RELATED_RE = re.compile(r'(?m)^## Related[ \t]*\r?$')
-FACT_RE = re.compile(r'https?://[^\s)\]>]+|\d{4}-\d{2}-\d{2}|\$\s?\d[\d,.]*|\d[\d,.]*')
+FACT_RE = re.compile(
+    r'https?://[^\s)\]>]+|\[\[[^\]\n]+\]\]|\d{4}-\d{2}-\d{2}|\$\s?\d[\d,.]*|\d[\d,.]*'
+    r'|\b[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+\b'
+)
+KEBAB = r'[a-z0-9]+(?:-[a-z0-9]+)*'
+WIKI_RE = re.compile(r'(!?)\[\[([^\]|#^\n]*)([#^][^\]|\n]*)?(\|[^\]\n]*)?\]\]')
+MDLINK_RE = re.compile(r'(\]\()(<[^>\n]*>|[^)\s]*)((?:\s+"[^"\n]*")?\))')
 
 
 def die(msg):
@@ -62,6 +79,10 @@ def load_settings(named):
         die('write_headers must be true or false')
     if not isinstance(cfg['exclude'], list) or not isinstance(cfg['tags_file'], str):
         die('exclude must be a list and tags_file a string')
+    if cfg['naming'] not in ('kebab-case', 'date-prefix'):
+        die('naming must be "kebab-case" or "date-prefix"')
+    if not isinstance(cfg['title_keys'], list) or not isinstance(cfg['index_tags'], int):
+        die('title_keys must be a list and index_tags a whole number')
     cfg['_dir'] = path.parent
     return cfg
 
@@ -79,17 +100,58 @@ def load_tags(cfg):
     return tags
 
 
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
 # ---------------------------------------------------------------- notes
 
 
+YAML_ESC = {
+    '0': '\0',
+    'a': '\a',
+    'b': '\b',
+    't': '\t',
+    'n': '\n',
+    'v': '\v',
+    'f': '\f',
+    'r': '\r',
+    'e': '\x1b',
+    ' ': ' ',
+    '"': '"',
+    '/': '/',
+    '\\': '\\',
+    'N': '\x85',
+    '_': '\xa0',
+    'L': '\u2028',
+    'P': '\u2029',
+}
+
+
+def yaml_escape(m):
+    e = m[1]
+    return chr(int(e[1:], 16)) if e[0] in 'xuU' else YAML_ESC.get(e, m[0])
+
+
+def unquote_yaml(v):
+    '''A header value without its quotes; escapes in a double-quoted value are decoded the YAML way.'''
+    v = v.strip()
+    if len(v) > 1 and v[0] == v[-1] == '"':
+        v = re.sub(r'\\(x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|.)', yaml_escape, v[1:-1])
+    elif len(v) > 1 and v[0] == v[-1] == "'":
+        v = v[1:-1].replace("''", "'")
+    return v.encode('utf-16', 'surrogatepass').decode('utf-16', 'replace')
+
+
 class Note:
-    def __init__(self, path, root):
+    def __init__(self, path, root, cfg):
         self.path, self.rel = path, path.relative_to(root).as_posix()
         self.raw = path.read_bytes()
-        text = self.raw.decode('utf-8', errors='replace').lstrip(BOM)
-        m = HEADER_RE.match(text)
+        self.sha = sha(self.raw)
+        self.text = self.raw.decode('utf-8', errors='replace').lstrip(BOM)
+        m = HEADER_RE.match(self.text)
         self.has_header = bool(m)
-        head, self.body = {}, text[m.end() :] if m else text
+        head, self.body = {}, self.text[m.end() :] if m else self.text
         key = None
         for line in (m.group(1) if m else '').splitlines():
             kv = re.match(r'([A-Za-z_][\w-]*):\s*(.*)$', line)
@@ -99,17 +161,28 @@ class Note:
                 head[key] = kv[2].strip()
             elif item and key == 'tags':
                 head['tags'] += ',' + item[1]
+        self.head = head
         self.tags = [t for t in (x.strip(' \'"#') for x in re.split(r'[,\[\]]', head.get('tags', ''))) if t]
         h1 = re.search(r'(?m)^#[ \t]+(.+?)[ \t#]*$', self.body)
-        title = head.get('title', '').strip('\'"') or (h1[1] if h1 else '') or path.stem
-        self.title = re.sub(r'\s+', ' ', title).strip()
-        desc = re.sub(r'\s+', ' ', (head.get('description') or head.get('summary') or '').strip('\'"'))
+        named = next(
+            (t for t in (re.sub(r'\s+', ' ', unquote_yaml(head.get(k, ''))).strip() for k in cfg['title_keys']) if t),
+            '',
+        )
+        self.title = re.sub(r'\s+', ' ', named or (h1[1] if h1 else '') or self.path.stem).strip()
+        desc = re.sub(r'\s+', ' ', unquote_yaml(head.get('description') or head.get('summary') or ''))
         self.desc = desc if len(desc) <= 160 else desc[:157].rstrip() + '...'
+        self.cfg = cfg
+        self.is_stub = STUB in self.body and len(self.body) < 500
+
+    def generated_free(self):
+        '''Body without the index block and the Related list, which tools rewrite.'''
+        body = re.sub(
+            re.escape(self.cfg['index_start']) + r'.*?' + re.escape(self.cfg['index_end']), '', self.body, flags=re.S
+        )
+        return re.sub(r'(?ms)^## Related[ \t]*$.*?(?=^## |\Z)', '', body)
 
     def words(self):
-        body = re.sub(re.escape(START) + r'.*?' + re.escape(END), '', self.body, flags=re.S)
-        body = re.sub(r'(?ms)^## Related[ \t]*$.*?(?=^## |\Z)', '', body)
-        return re.findall(r'\w+', body.lower())
+        return re.findall(r'\w+', self.generated_free().lower())
 
     def original(self):
         stem = self.path.stem.removesuffix('.transcript').lower()
@@ -124,12 +197,18 @@ def is_readme(name):
 
 
 def excluded(rel, name, cfg):
-    return any(fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(name, g) for g in cfg['exclude'])
+    '''A glob starting with "/" matches the path from the folder you named; any other glob matches the
+    path or the bare name.'''
+    return any(
+        fnmatch.fnmatch(rel, g[1:]) if g.startswith('/') else fnmatch.fnmatch(rel, g) or fnmatch.fnmatch(name, g)
+        for g in cfg['exclude']
+    )
 
 
-def folders(root, cfg, skip_files):
+def folders(root, cfg, skip_files=()):
     '''Yield (folder, notes) for every folder that is not skipped: hidden, .ignore, git checkout, node_modules,
-    exclude globs. The root itself is yours to name, so only its .ignore applies to it.'''
+    exclude globs. The root itself is yours to name, so only its .ignore applies to it. Stubs left by apply
+    are not notes.'''
     if (root / '.ignore').exists():
         return
     for cur, dirs, files in os.walk(root):
@@ -144,7 +223,7 @@ def folders(root, cfg, skip_files):
             and not excluded((here / d).relative_to(root).as_posix(), d, cfg)
         )
         notes = [
-            Note(here / f, root)
+            Note(here / f, root, cfg)
             for f in sorted(files, key=lambda f: (f.casefold(), f))
             if f.lower().endswith('.md')
             and not f.startswith('.')
@@ -152,16 +231,17 @@ def folders(root, cfg, skip_files):
             and (here / f).resolve() not in skip_files
             and not excluded((here / f).relative_to(root).as_posix(), f, cfg)
         ]
-        yield here, notes
+        yield here, [n for n in notes if not n.is_stub]
 
 
-def write_if_changed(path, data):
+def write_bytes(path, data):
     '''Write bytes through a temp file; do nothing when the content is the same.'''
     if path.is_symlink():
         print(f'skipped (symlink, left as is): {path}', file=sys.stderr)
         return False
     if path.is_file() and path.read_bytes() == data:
         return False
+    path.parent.mkdir(parents=True, exist_ok=True)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix='.organize-')
     try:
         with os.fdopen(fd, 'wb') as fh:
@@ -177,25 +257,37 @@ def write_if_changed(path, data):
 # ---------------------------------------------------------------- index
 
 
-def index_block(notes):
+def index_block(notes, cfg):
     lines = []
     for n in notes:
         title = n.title.replace('\\', '\\\\').replace('[', '\\[').replace(']', '\\]')
-        lines.append(f'- [{title}]({quote(n.path.name)})' + (f' - {n.desc}' if n.desc else ''))
-    return '\n'.join([START, *lines, END])
+        line = f'- [{title}]({quote(n.path.name)})' + (cfg['index_separator'] + n.desc if n.desc else '')
+        tags = list(dict.fromkeys(n.tags))[: cfg['index_tags']]
+        lines.append(line + (' · tags: ' + ', '.join(tags) if tags else ''))
+    return '\n'.join(
+        [
+            cfg['index_start'],
+            *(lines or ([cfg['index_empty_line']] if cfg['index_empty_line'] else [])),
+            cfg['index_end'],
+        ]
+    )
 
 
-def with_index(text, notes, heading):
-    '''New README text, or None when the markers are malformed. Only the block between the markers is ever
-    replaced. A first insert goes directly above "## Related", which a link-list job may rewrite to its end.'''
+def with_index(text, notes, cfg):
+    '''New README text, or None when the markers are malformed or there is nothing to list. Only the block
+    between the markers is ever replaced. A first insert goes directly above "## Related", which a link-list
+    job may rewrite to its end.'''
+    start, end = cfg['index_start'], cfg['index_end']
     nl = '\r\n' if '\r\n' in text else '\n'
-    block = index_block(notes).replace('\n', nl)
-    s, e = text.find(START), text.find(END)
+    block = index_block(notes, cfg).replace('\n', nl)
+    s, e = text.find(start), text.find(end)
     if s != -1 or e != -1:
-        if s == -1 or e < s or text.count(START) > 1 or text.count(END) > 1:
+        if s == -1 or e < s or text.count(start) > 1 or text.count(end) > 1:
             return None
-        return text[:s] + block + text[e + len(END) :]
-    section = heading + nl + block
+        return text[:s] + block + text[e + len(end) :]
+    if not notes:
+        return text
+    section = cfg['index_heading'] + nl + block
     fm = HEADER_RE.match(text)
     rel = RELATED_RE.search(text, fm.end() if fm else 0)
     if rel:
@@ -210,10 +302,10 @@ def run_index(root, cfg, dry, skip_files):
         if readme is None:
             if not notes:
                 continue
-            new = f'# {folder.name}\n\n{cfg["index_heading"]}\n{index_block(notes)}\n'
+            new = f'# {folder.name}\n\n{cfg["index_heading"]}\n{index_block(notes, cfg)}\n'
         else:
             old = readme.read_bytes().decode('utf-8', errors='replace')
-            new = with_index(old, notes, cfg['index_heading'])
+            new = with_index(old, notes, cfg)
             if new is None:
                 print(f'warn: malformed organize markers, skipped: {readme.relative_to(root).as_posix()}')
                 continue
@@ -223,7 +315,7 @@ def run_index(root, cfg, dry, skip_files):
         changed += 1
         print(f'{"would write" if dry else "wrote"} index: {readme.relative_to(root).as_posix()}')
         if not dry:
-            write_if_changed(readme, new.encode('utf-8'))
+            write_bytes(readme, new.encode('utf-8'))
     return changed
 
 
@@ -241,7 +333,7 @@ def run_tags(notes, allowed, cfg, dry):
                 lines.append(f'source: {n.original()}')
             head = ('---\n' + '\n'.join(lines) + '\n---\n\n').encode()
             bom = BOM.encode() if n.raw.startswith(BOM.encode()) else b''
-            write_if_changed(n.path, bom + head + n.raw[len(bom) :])
+            write_bytes(n.path, bom + head + n.raw[len(bom) :])
             print(f'wrote header: {n.rel}')
         if not n.tags:
             out.append(f'- `{n.rel}`: no tags')
@@ -252,41 +344,87 @@ def run_tags(notes, allowed, cfg, dry):
     return out
 
 
-# ---------------------------------------------------------------- dupes
+# ---------------------------------------------------------------- plan
 
 
-def fact_key(f):
-    return re.sub(r'(?<=\d),(?=\d)', '', f.lower()).replace(' ', '')
+def norm(s):
+    return re.sub(r'(?<=\d),(?=\d)', '', re.sub(r'\s+', ' ', s.lower()))
+
+
+def facts(text):
+    '''Numbers, dates, URLs, amounts, wiki links and capitalised names, normalised for comparison.'''
+    found = {}
+    for f in FACT_RE.findall(text):
+        f = f.rstrip('.,;:')
+        if f and not re.fullmatch(r'\d', f):
+            found.setdefault(norm(f).replace('$ ', '$'), f)
+    return found
+
+
+def has_fact(key, haystack):
+    return re.search(r'(?<![\w])(?<!\d[.,])' + re.escape(key) + r'(?![\w])(?![.,]\d)', haystack) is not None
 
 
 def only_in(other, keep):
-    '''Facts (numbers, dates, URLs, amounts) in `other` that `keep` does not carry.'''
-    have = {fact_key(f) for f in FACT_RE.findall(keep.body)}
-    found = {}
-    for f in FACT_RE.findall(other.body):
-        f = f.rstrip('.,;:')
-        if not re.fullmatch(r'\d', f) and fact_key(f) not in have:
-            found.setdefault(fact_key(f), f)
-    return sorted(found.values())
+    hay = norm(keep).replace('$ ', '$')
+    return sorted(f for k, f in facts(other).items() if not has_fact(k, hay))
 
 
-def run_dupes(notes, cfg):
-    '''Return (report lines, count): identical bodies, near-duplicates, converted copies. Proposes only.'''
+def kebab(s):
+    s = unicodedata.normalize('NFKD', s).encode('ascii', 'ignore').decode()
+    return re.sub(r'[^a-z0-9]+', '-', s.lower()).strip('-')
+
+
+def name_ok(stem, naming):
+    return re.fullmatch(KEBAB if naming == 'kebab-case' else r'\d{4}-\d{2}-\d{2}-' + KEBAB, stem) is not None
+
+
+def suggest_name(n, naming):
+    stem = kebab(n.path.stem)
+    if naming == 'date-prefix':
+        m = re.match(r'\d{4}-\d{2}-\d{2}', n.head.get('date', '')) or re.match(r'\d{4}-\d{2}-\d{2}', n.path.stem)
+        day = m[0] if m else datetime.fromtimestamp(n.path.stat().st_mtime).date().isoformat()
+        stem = day + '-' + re.sub(r'^\d{4}-\d{2}-\d{2}-?', '', stem).strip('-')
+    return stem
+
+
+def cand_id(kind, files):
+    return f'{kind}-' + hashlib.sha1((kind + '|' + '|'.join(sorted(files))).encode()).hexdigest()[:8]
+
+
+def run_plan(notes, cfg):
+    '''Candidates, deterministic and model-free: identical bodies, near-duplicates, converted copies and
+    names that break the naming rule. Each carries a stable id, the files' hashes and its evidence.'''
+    by_rel = {n.rel: n for n in notes}
     words = {n.rel: n.words() for n in notes if not n.original()}
 
-    def line(keep, other, lead):
-        facts = only_in(other, keep)
-        return f'- {lead} Keep `{keep.rel}`. Facts only in `{other.rel}`: {", ".join(facts) if facts else "none"}.'
+    def cand(kind, files, **evidence):
+        return {
+            'id': cand_id(kind, files),
+            'kind': kind,
+            'files': files,
+            'sha256': {f: by_rel[f].sha for f in files},
+            **evidence,
+        }
 
+    out = []
     same = {}
     for n in notes:
         if words.get(n.rel):
             same.setdefault(' '.join(words[n.rel]), []).append(n)
-    ident, pool = [], []
+    pool = []
     for group in same.values():
         keep, *rest = sorted(group, key=lambda n: (len(n.rel), n.rel))
         pool.append(keep)
-        ident += [line(keep, o, f'`{o.rel}` has the same text as `{keep.rel}`.') for o in rest]
+        if rest:
+            out.append(
+                cand(
+                    'same',
+                    [keep.rel, *(o.rel for o in rest)],
+                    keep_suggest=keep.rel,
+                    only_in_other={o.rel: only_in(o.body, keep.body) for o in rest},
+                )
+            )
     shingles = {n.rel: {' '.join(w[i : i + 5]) for i in range(len(w) - 4)} for n in pool for w in [words[n.rel]]}
     owners = {}
     for rel, s in shingles.items():
@@ -297,70 +435,408 @@ def run_dupes(notes, cfg):
         for i, a in enumerate(rels):
             for b in rels[i + 1 :]:
                 shared[(a, b)] = shared.get((a, b), 0) + 1
-    by_rel = {n.rel: n for n in pool}
-    near = []
     for (a, b), c in sorted(shared.items()):
         j = c / (len(shingles[a]) + len(shingles[b]) - c)
         if j >= cfg['near_dup']:
             keep, other = sorted((by_rel[a], by_rel[b]), key=lambda n: (-len(words[n.rel]), n.rel))
-            near.append(line(keep, other, f'`{a}` and `{b}` share {j:.0%} of their text.'))
-    copies = [
-        f'- `{n.rel}` is a converted copy of `{n.original()}`. Keep the original; regenerate the copy with convert.'
-        for n in notes
-        if n.original()
-    ]
-    out = []
-    for title, rows in (('Identical notes', ident), ('Near-duplicates', near), ('Converted copies', copies)):
-        out += [f'## {title}', '', *(rows or ['None.']), '']
-    return out, len(ident) + len(near) + len(copies)
+            out.append(
+                cand(
+                    'near',
+                    [keep.rel, other.rel],
+                    keep_suggest=keep.rel,
+                    similarity=round(j, 3),
+                    only_in_other={other.rel: only_in(other.body, keep.body)},
+                )
+            )
+    for n in notes:
+        if n.original():
+            out.append(
+                cand(
+                    'conv',
+                    [n.rel],
+                    original=n.original(),
+                    note='a converted copy: regenerate it with convert, do not merge or rename it',
+                )
+            )
+        elif not name_ok(n.path.stem, cfg['naming']):
+            new = suggest_name(n, cfg['naming'])
+            taken = any(p.name.casefold() == new.casefold() + '.md' for p in n.path.parent.iterdir())
+            out.append(cand('name', [n.rel], rule=cfg['naming'], suggested=None if taken or not new else new + '.md'))
+    return out
+
+
+def write_candidates(root, notes, cfg, out_path, dry):
+    cands = run_plan(notes, cfg)
+    doc = {'version': 1, 'root': str(root), 'naming': cfg['naming'], 'candidates': cands}
+    if not dry:
+        write_bytes(out_path, (json.dumps(doc, indent=1, ensure_ascii=False) + '\n').encode('utf-8'))
+    print(f'{"candidates (not written)" if dry else "candidates"}: {len(cands)} -> {out_path}')
+    for c in cands:
+        print(f'  {c["id"]}  {c["kind"]:5} {", ".join(c["files"])}')
+    return len(cands)
+
+
+# ---------------------------------------------------------------- check
+
+
+def load_plan(plan_path, cand_path, folder):
+    plan_path = Path(plan_path).expanduser()
+    if not plan_path.is_file():
+        die(f'not a file: {plan_path}')
+    cand_path = Path(cand_path).expanduser() if cand_path else plan_path.parent / CANDIDATES
+    if not cand_path.is_file():
+        die(f'candidates file not found: {cand_path} (run plan first, or pass --candidates)')
+    try:
+        cand = json.loads(cand_path.read_text(encoding='utf-8'))
+        root = Path(folder).expanduser() if folder else Path(cand['root'])
+        cand['candidates']
+    except (ValueError, KeyError, TypeError) as e:
+        die(f'candidates file {cand_path} is not a candidates file: {e}')
+    if not root.is_dir():
+        die(f'not a folder: {root}')
+    try:
+        plan = json.loads(plan_path.read_text(encoding='utf-8'))
+    except ValueError as e:
+        plan = e
+    return plan, cand, root.resolve()
+
+
+def strs(v, n=None):
+    return isinstance(v, list) and v and all(isinstance(x, str) and x for x in v)
+
+
+def check_plan(plan, cand, root, cfg):
+    '''Return the list of problems; an empty list means the plan may be applied.'''
+    if isinstance(plan, Exception):
+        return [f'plan is not valid JSON: {plan}']
+    items = plan.get('items') if isinstance(plan, dict) else None
+    if not isinstance(items, list) or not items:
+        return ['plan must be an object with a non-empty "items" list']
+    byid = {c['id']: c for c in cand['candidates']}
+    errs, used = [], {}
+
+    def touch(rel, iid):
+        if rel in used:
+            errs.append(f'{iid}: {rel} is already used by {used[rel]} (a file may be touched once)')
+        used[rel] = iid
+
+    for k, it in enumerate(items):
+        iid = it.get('id') if isinstance(it, dict) and isinstance(it.get('id'), str) else f'item {k}'
+        if not isinstance(it, dict):
+            errs.append(f'{iid}: must be an object')
+            continue
+        c = byid.get(it.get('id'))
+        act = it.get('action')
+        if c is None:
+            errs.append(f'{iid}: id is not in candidates.json')
+            continue
+        if not isinstance(it.get('reason'), str) or not it['reason'].strip():
+            errs.append(f'{iid}: needs a reason')
+        if act == 'merge' and c['kind'] in ('same', 'near'):
+            keep, drop, text = it.get('keep'), it.get('drop'), it.get('merged_text')
+            if keep not in c['files'] or not strs(drop) or not set(drop) <= set(c['files']) - {keep}:
+                errs.append(f'{iid}: keep and drop must come from the candidate files {c["files"]}, drop without keep')
+                continue
+            if not isinstance(text, str) or not text.strip():
+                errs.append(f'{iid}: merged_text must be the full text of the surviving note')
+                continue
+            for rel in [keep, *drop]:
+                touch(rel, iid)
+            notes = {}
+            for rel in [keep, *drop]:
+                p = root / rel
+                if p.is_symlink() or not p.is_file():
+                    errs.append(f'{iid}: {rel} is missing or a symlink')
+                elif sha(p.read_bytes()) != c['sha256'][rel]:
+                    errs.append(f'{iid}: {rel} changed since the plan was made; run plan again')
+                else:
+                    notes[rel] = Note(p, root, cfg)
+            if len(notes) < 1 + len(drop):
+                continue
+            if notes[keep].has_header and not HEADER_RE.match(text):
+                errs.append(f'{iid}: {keep} has a header; merged_text must keep one')
+            have = norm(text).replace('$ ', '$')
+            for rel, src in [(keep, notes[keep].generated_free()), *((d, notes[d].generated_free()) for d in drop)]:
+                for key, f in facts(src).items():
+                    if not has_fact(key, have):
+                        errs.append(f'{iid}: merged_text drops "{f}" from {rel}')
+        elif act == 'rename' and c['kind'] == 'name':
+            src, dst = it.get('from'), it.get('to')
+            if src not in c['files'] or not isinstance(dst, str) or not dst:
+                errs.append(f'{iid}: from must be {c["files"]} and to a file name')
+                continue
+            touch(src, iid)
+            p = root / src
+            new = posixpath.join(posixpath.dirname(src), dst)
+            if '/' in dst or not dst.endswith('.md'):
+                errs.append(f'{iid}: to must be a .md file name in the same folder, got {dst}')
+                continue
+            touch(new, iid)
+            if not name_ok(dst[:-3], cfg['naming']):
+                errs.append(f'{iid}: {dst} does not follow the {cfg["naming"]} rule')
+            if new != src and any(q.name.casefold() == dst.casefold() for q in p.parent.iterdir() if q.name != p.name):
+                errs.append(f'{iid}: {new} already exists')
+            if p.is_symlink() or not p.is_file():
+                errs.append(f'{iid}: {src} is missing or a symlink')
+            elif sha(p.read_bytes()) != c['sha256'][src]:
+                errs.append(f'{iid}: {src} changed since the plan was made; run plan again')
+        else:
+            errs.append(f'{iid}: action "{act}" does not fit a {c["kind"]} candidate (merge: same, near; rename: name)')
+    return errs
+
+
+# ---------------------------------------------------------------- apply
+
+
+def add_alias(text, alias):
+    '''Add alias to the header's aliases; create the header when there is none.'''
+    q = json.dumps(alias, ensure_ascii=False)
+    m = HEADER_RE.match(text)
+    if not m:
+        return f'---\naliases: [{q}]\n---\n\n' + text
+    nl = '\r\n' if '\r\n' in m.group(1) or '\r\n' in text[: m.end()] else '\n'
+    lines = m.group(1).splitlines()
+    for i, ln in enumerate(lines):
+        kv = re.match(r'aliases:\s*(.*?)\s*$', ln)
+        if not kv:
+            continue
+        v = kv[1]
+        if v.startswith('[') and v.endswith(']'):
+            inner = v[1:-1].strip()
+            lines[i] = f'aliases: [{inner + ", " if inner else ""}{q}]'
+        elif not v:
+            j = i
+            while j + 1 < len(lines) and re.match(r'\s+-\s', lines[j + 1]):
+                j += 1
+            lines.insert(j + 1, (re.match(r'\s*', lines[j])[0] if j > i else '  ') + f'- {q}')
+        else:
+            lines[i] = f'aliases: [{v}, {q}]'
+        break
+    else:
+        lines.append(f'aliases: [{q}]')
+    return text[: m.start(1)] + nl.join(lines) + text[m.end(1) :]
+
+
+def rewrite_links(text, here, moves, unique):
+    '''Point [[wiki]], ![[embed]] and relative markdown links at the new names. `here` is the linking note's
+    path from the folder root; `moves` maps old path to new path; `unique` holds the stems that name one note.'''
+    wiki = {}
+    for old, new in moves.items():
+        if '/' in old:
+            wiki[old[:-3].casefold()] = new[:-3]
+        if posixpath.basename(old[:-3]).casefold() in unique:
+            wiki.setdefault(posixpath.basename(old[:-3]).casefold(), posixpath.basename(new[:-3]))
+
+    def w(m):
+        target = m[2].strip()
+        new = wiki.get((target[:-3] if target.endswith('.md') else target).casefold())
+        return m[0] if new is None else f'{m[1]}[[{new}{m[3] or ""}{m[4] or ""}]]'
+
+    def md(m):
+        raw = m[2]
+        angle = raw.startswith('<')
+        target = raw[1:-1] if angle else raw
+        mm = re.match(r'([^#?]*)([#?].*)?$', target)
+        path, tail = mm[1], mm[2] or ''
+        if not path or re.match(r'[A-Za-z][A-Za-z0-9+.-]*:|/', path):
+            return m[0]
+        dest = moves.get(posixpath.normpath(posixpath.join(posixpath.dirname(here), unquote(path))))
+        if dest is None:
+            return m[0]
+        rel = posixpath.relpath(dest, posixpath.dirname(here) or '.')
+        rel = rel if angle else quote(rel, safe='/')
+        return f'{m[1]}{"<" + rel + ">" if angle else rel}{tail}{m[3]}'
+
+    return MDLINK_RE.sub(md, WIKI_RE.sub(w, text))
+
+
+def stub_text(here, dest):
+    rel = posixpath.relpath(dest, posixpath.dirname(here) or '.')
+    return f'Moved to [{posixpath.basename(dest)}]({quote(rel, safe="/")}). {STUB}\n'
+
+
+def all_notes(root):
+    for cur, dirs, files in os.walk(root):
+        dirs[:] = sorted(d for d in dirs if not d.startswith('.') and d != 'node_modules')
+        for f in sorted(files):
+            if f.lower().endswith('.md') and not f.startswith('.'):
+                yield (Path(cur) / f).relative_to(root).as_posix()
+
+
+def apply_plan(plan, cand, root, cfg, yes, dry, journal):
+    errs = check_plan(plan, cand, root, cfg)
+    if errs:
+        print('plan refused:\n' + '\n'.join(f'- {e}' for e in errs))
+        return 1
+    moves, writes, aliases = {}, {}, {}
+    for it in plan['items']:
+        if it['action'] == 'rename':
+            new = posixpath.join(posixpath.dirname(it['from']), it['to'])
+            moves[it['from']] = new
+            aliases[new] = [posixpath.basename(it['from'])[:-3]]
+            print(f'rename {it["from"]} -> {new}: {it["reason"]}')
+        else:
+            for d in it['drop']:
+                moves[d] = it['keep']
+                aliases.setdefault(it['keep'], []).append(posixpath.basename(d)[:-3])
+            print(f'merge {", ".join(it["drop"])} into {it["keep"]}: {it["reason"]}')
+    if not yes:
+        print('\nnothing changed. Approve these with --yes.')
+        return 3
+    stems = {}
+    for rel in all_notes(root):
+        stems.setdefault(posixpath.basename(rel)[:-3].casefold(), []).append(rel)
+    unique = {s for s, v in stems.items() if len(v) == 1}
+    texts = {}
+    for it in plan['items']:
+        if it['action'] == 'rename':
+            texts[it['from']] = (root / it['from']).read_bytes().decode('utf-8', errors='replace')
+        else:
+            texts[it['keep']] = it['merged_text']
+    final = {}  # new path -> text
+    for it in plan['items']:
+        if it['action'] == 'rename':
+            src, dst = it['from'], moves[it['from']]
+            n = Note(root / src, root, cfg)
+            text = rewrite_links(texts[src], dst, moves, unique)
+            if n.has_header or cfg['write_headers']:
+                for a in aliases[dst]:
+                    text = add_alias(text, a)
+                writes[src] = None
+            else:
+                writes[src] = stub_text(src, dst).encode()
+            final[dst] = text
+        else:
+            keep = it['keep']
+            text = rewrite_links(texts[keep], keep, moves, unique)
+            if Note(root / keep, root, cfg).has_header or cfg['write_headers'] or HEADER_RE.match(text):
+                for a in aliases[keep]:
+                    text = add_alias(text, a)
+            final[keep] = text
+            for d in it['drop']:
+                writes[d] = stub_text(d, keep).encode()
+    for dst, text in final.items():
+        writes[dst] = text.encode('utf-8')
+    done = set(writes)
+    for rel in all_notes(root):
+        p = root / rel
+        if rel in done or p.is_symlink():
+            continue
+        old = p.read_bytes()
+        try:
+            text = old.decode('utf-8')
+        except UnicodeDecodeError:
+            continue
+        new = rewrite_links(text, rel, moves, unique)
+        if new != text:
+            writes[rel] = new.encode('utf-8')
+    entries = []
+    for rel, data in sorted(writes.items()):
+        p = root / rel
+        before = p.read_bytes() if p.is_file() else None
+        entries.append(
+            {
+                'path': rel,
+                'before': None if before is None else base64.b64encode(before).decode(),
+                'before_sha256': None if before is None else sha(before),
+                'after_sha256': None if data is None else sha(data),
+            }
+        )
+    if dry:
+        print(f'dry run: {len(writes)} files would change; nothing written')
+        return 0
+    jpath = Path(journal).expanduser() if journal else root / f'organize-journal-{datetime.now():%Y%m%dT%H%M%S}.json'
+    write_bytes(jpath, json.dumps({'version': 1, 'root': str(root), 'entries': entries}, indent=1).encode())
+    for rel, data in sorted(writes.items()):
+        if data is None:
+            (root / rel).unlink()
+        else:
+            write_bytes(root / rel, data)
+    print(f'applied {len(plan["items"])} items, {len(writes)} files changed; journal: {jpath}')
+    return 0
+
+
+def undo(journal, folder):
+    jpath = Path(journal).expanduser()
+    if not jpath.is_file():
+        die(f'not a file: {jpath}')
+    try:
+        j = json.loads(jpath.read_text(encoding='utf-8'))
+        root = Path(folder or j['root']).expanduser().resolve()
+        entries = j['entries']
+    except (ValueError, KeyError, TypeError) as e:
+        die(f'{jpath} is not a journal: {e}')
+    bad = []
+    for e in entries:
+        p = root / e['path']
+        now = sha(p.read_bytes()) if p.is_file() else None
+        if now not in (e['after_sha256'], e['before_sha256']) or p.is_symlink():
+            bad.append(e['path'])
+    if bad:
+        print('undo refused, changed since apply:\n' + '\n'.join(f'- {b}' for b in bad))
+        return 1
+    for e in entries:
+        p = root / e['path']
+        if e['before'] is None:
+            p.unlink(missing_ok=True)
+        else:
+            write_bytes(p, base64.b64decode(e['before']))
+    print(f'restored {len(entries)} files from {jpath}')
+    return 0
 
 
 # ---------------------------------------------------------------- main
 
 
+COMMANDS = ('index', 'tags', 'plan', 'check', 'apply', 'undo')
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('args', nargs='+', metavar='[index|tags|dupes] FOLDER')
+    ap.add_argument('args', nargs='+', metavar='[index|tags|plan|check|apply|undo] FOLDER|FILE')
     ap.add_argument('--dry-run', action='store_true', help='write nothing, print what would change')
     ap.add_argument('--check', action='store_true', help='exit 1 when there are findings')
+    ap.add_argument('--yes', action='store_true', help='apply: approve every item in the plan')
     ap.add_argument('--settings', metavar='FILE')
-    ap.add_argument('--report', metavar='PATH', help=f'where dupes writes its report (default FOLDER/{REPORT})')
+    ap.add_argument('--out', metavar='PATH', help=f'where plan writes candidates (default FOLDER/{CANDIDATES})')
+    ap.add_argument(
+        '--candidates', metavar='PATH', help=f'check, apply: the candidates file (default {CANDIDATES} beside the plan)'
+    )
+    ap.add_argument(
+        '--folder', metavar='DIR', help='check, apply, undo: the notes folder (default: the one in the file)'
+    )
+    ap.add_argument('--journal', metavar='PATH', help='apply: where to write the journal')
     a = ap.parse_args(argv)
-    cmd, rest = (a.args[0], a.args[1:]) if a.args[0] in ('index', 'tags', 'dupes') else ('all', a.args)
+    cmd, rest = (a.args[0], a.args[1:]) if a.args[0] in COMMANDS else ('all', a.args)
     if len(rest) != 1:
-        ap.error('give exactly one folder')
+        ap.error('give exactly one folder' if cmd not in ('check', 'apply', 'undo') else 'give exactly one file')
+    cfg = load_settings(a.settings)
+    if cmd == 'undo':
+        return undo(rest[0], a.folder)
+    if cmd in ('check', 'apply'):
+        plan, cand, root = load_plan(rest[0], a.candidates, a.folder)
+        if cmd == 'apply':
+            return apply_plan(plan, cand, root, cfg, a.yes, a.dry_run, a.journal)
+        errs = check_plan(plan, cand, root, cfg)
+        print('\n'.join(f'- {e}' for e in errs) if errs else f'plan ok: {len(plan["items"])} items')
+        return 1 if errs else 0
     root = Path(rest[0]).expanduser()
     if not root.is_dir():
         die(f'not a folder: {root}')
     root = root.resolve()
-    cfg = load_settings(a.settings)
     allowed = load_tags(cfg)
-    report = Path(a.report).expanduser().resolve() if a.report else root / REPORT
-    skip = {report, (root / REPORT).resolve()}
+    out = Path(a.out).expanduser().resolve() if a.out else root / CANDIDATES
 
     if cmd in ('index', 'all'):
-        run_index(root, cfg, a.dry_run, skip)
-    notes = [n for _, ns in folders(root, cfg, skip) for n in ns]
+        run_index(root, cfg, a.dry_run, set())
+    notes = [n for _, ns in folders(root, cfg) for n in ns]
     findings = 0
-    sections = []
     if cmd in ('tags', 'all'):
         rows = run_tags(notes, allowed, cfg, a.dry_run)
         findings += len(rows)
-        sections += ['## Tags', '', *(rows or ['None.']), '']
-    if cmd in ('dupes', 'all'):
-        rows, n = run_dupes(notes, cfg)
-        findings += n
-        sections += rows
-    if sections:
-        text = '\n'.join(['# Organize report', '', *sections]).rstrip('\n') + '\n'
-        if cmd == 'tags' or a.dry_run:
-            print(text, end='')
-        else:
-            if report.exists() and not report.read_bytes().startswith(b'# Organize report'):
-                die(f'{report} exists and was not written by organize; pass --report to write elsewhere')
-            report.parent.mkdir(parents=True, exist_ok=True)
-            write_if_changed(report, text.encode('utf-8'))
-            print(f'report: {report}')
+        print('\n'.join(['## Tags', '', *(rows or ['None.']), '']))
+    if cmd in ('plan', 'all'):
+        findings += write_candidates(root, notes, cfg, out, a.dry_run)
     print(f'findings: {findings}')
     return 1 if a.check and findings else 0
 

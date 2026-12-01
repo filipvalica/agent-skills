@@ -6,8 +6,9 @@ checkout cannot ship (git refuses to track a path named .git), so the fixture ad
 
 Guards: the demo runs end to end and finds its duplicate, near-duplicate, converted copy and stray tag; the
 index changes only between its markers, sits above Related and is a no-op the second time; skipped folders
-get no README; nothing but READMEs and the report is written, and nothing at all under --dry-run; headers
-are off by default and never touch an existing one; exit codes 0, 1 and 2.
+get no README; plan writes only candidates.json and nothing at all under --dry-run; check fails closed and
+names each problem, apply needs approval, rewrites links, stubs and refuses changed files, undo restores
+every byte; headers are off by default and never touch an existing one; exit codes 0, 1, 2 and 3.
 '''
 
 import hashlib, json, os, shutil, subprocess, sys
@@ -51,12 +52,10 @@ def test_demo_end_to_end(demo):
     assert rc == 0, err
     assert (demo / 'README.md').read_text().count('organize:index:start') == 1
     assert '[Sourdough](sourdough.md)' in (demo / 'recipes/README.md').read_text()
-    report = (demo / 'organize-report.md').read_text()
-    assert '`garden-plan-copy.md` has the same text as `garden-plan.md`' in report
-    assert '`workshop-bench-v2.md` and `workshop-bench.md` share' in report
-    assert '`seed-order.md` is a converted copy of `seed-order.pdf`' in report
-    assert 'tag `recipe` is not on the list (closest: `recipes`)' in report
-    assert '`seed-order.md`: no tags' in report
+    assert 'tag `recipe` is not on the list (closest: `recipes`)' in out
+    assert '`seed-order.md`: no tags' in out
+    kinds = {c['kind']: c for c in plan_of(demo)['candidates']}
+    assert set(kinds) == {'same', 'near', 'conv', 'name'}
 
 
 def test_index_stays_in_markers_above_related_and_second_run_is_a_noop(demo):
@@ -86,7 +85,7 @@ def test_index_skips_hidden_ignore_git_node_modules_and_excluded(demo, tmp_path)
     assert run(demo, settings=cfg)[0] == 0
     for skipped in ('.drafts', 'scratch', 'site-checkout', 'site-checkout/node_modules/leftpad', 'drafts'):
         assert not (demo / skipped / 'README.md').exists(), skipped
-    assert 'wip' not in (demo / 'organize-report.md').read_text()
+    assert 'wip' not in (demo / 'candidates.json').read_text()
     assert (demo / 'recipes/README.md').exists()
 
 
@@ -97,44 +96,267 @@ def test_index_malformed_markers_leave_the_readme_alone(demo):
     assert rc == 0 and 'malformed' in out and (demo / 'README.md').read_bytes() == before
 
 
-def test_never_modifies_notes_and_dry_run_writes_nothing(demo):
-    notes = {k: v for k, v in snapshot(demo).items() if k.endswith(('.md', '.pdf')) and not k.endswith('README.md')}
+def plan_of(demo):
+    return json.loads((demo / 'candidates.json').read_text())
+
+
+def test_plan_writes_only_candidates_with_stable_ids_and_evidence(demo):
+    notes = {k: v for k, v in snapshot(demo).items() if k.endswith(('.md', '.pdf'))}
     before = snapshot(demo)
-    for cmd in ('all', 'dupes', 'tags'):
-        args = [demo] if cmd == 'all' else [cmd, demo]
-        assert run(*args, '--dry-run')[0] == 0
-        assert snapshot(demo) == before, cmd
-    for cmd in ('all', 'dupes', 'tags', 'index'):
-        assert run(*([demo] if cmd == 'all' else [cmd, demo]))[0] == 0
+    assert run('plan', demo, '--dry-run')[0] == 0 and snapshot(demo) == before
+    assert run('plan', demo)[0] == 0
     after = snapshot(demo)
-    assert {k: after[k] for k in notes} == notes
-    assert set(after) - set(before) == {'recipes/README.md', 'organize-report.md'}
-    assert not [
-        k
-        for k in after
-        if k not in before and k.endswith('.md') and k not in ('recipes/README.md', 'organize-report.md')
+    assert set(after) - set(before) == {'candidates.json'} and {k: after[k] for k in notes} == notes
+    first = plan_of(demo)
+    by = {c['kind']: c for c in first['candidates']}
+    assert by['same']['files'] == ['garden-plan.md', 'garden-plan-copy.md']
+    assert by['same']['only_in_other'] == {'garden-plan-copy.md': []}
+    assert by['near']['keep_suggest'] == 'workshop-bench-v2.md'
+    assert by['near']['only_in_other'] == {'workshop-bench.md': ['86']} and by['near']['similarity'] >= 0.8
+    assert by['conv']['files'] == ['seed-order.md'] and by['conv']['original'] == 'seed-order.pdf'
+    assert by['name']['files'] == ['Winter Tool Checklist.md'] and by['name']['suggested'] == 'winter-tool-checklist.md'
+    assert all(len(c['sha256']) == len(c['files']) for c in first['candidates'])
+    (demo / 'candidates.json').unlink()
+    run('plan', demo)
+    assert plan_of(demo) == first
+
+
+def test_plan_naming_rule_date_prefix_and_taken_name(demo, tmp_path):
+    cfg = tmp_path / 's.json'
+    cfg.write_text(json.dumps({'naming': 'date-prefix'}))
+    run('plan', demo, settings=cfg)
+    names = {c['files'][0]: c['suggested'] for c in plan_of(demo)['candidates'] if c['kind'] == 'name'}
+    assert names['Winter Tool Checklist.md'] == '2026-11-20-winter-tool-checklist.md'
+    assert names['garden-plan.md'] == '2026-03-02-garden-plan.md'
+    (demo / 'winter-tool-checklist.md').write_text('# Taken\n')
+    run('plan', demo)
+    assert [c['suggested'] for c in plan_of(demo)['candidates'] if c['files'] == ['Winter Tool Checklist.md']] == [None]
+
+
+def tree(folder):
+    return {
+        k: v for k, v in snapshot(folder).items() if not k.startswith('organize-journal') and k != 'candidates.json'
+    }
+
+
+def plan_and_write(demo, items):
+    run('plan', demo)
+    cands = {c['kind']: c for c in plan_of(demo)['candidates']}
+    cands['all'] = plan_of(demo)['candidates']
+    path = demo / 'plan.json'
+    path.write_text(json.dumps({'items': [i(cands) for i in items]}))
+    return path
+
+
+def cand_for(c, rel):
+    return next(x for x in c['all'] if x['files'] == [rel])
+
+
+def rename_item(c):
+    return {
+        'id': cand_for(c, 'Winter Tool Checklist.md')['id'],
+        'action': 'rename',
+        'from': 'Winter Tool Checklist.md',
+        'to': 'winter-tool-checklist.md',
+        'reason': 'name breaks the rule',
+    }
+
+
+def merge_item(text=None):
+    def make(c):
+        keep = demo_text('workshop-bench-v2.md') if text is None else text
+        return {
+            'id': c['near']['id'],
+            'action': 'merge',
+            'keep': 'workshop-bench-v2.md',
+            'drop': ['workshop-bench.md'],
+            'merged_text': keep,
+            'reason': 'near duplicate',
+        }
+
+    return make
+
+
+def demo_text(name):
+    return (SKILL / 'demo' / name).read_text()
+
+
+def good_merge_text():
+    base = demo_text('workshop-bench-v2.md')
+    return base + '\nThe bench is 86 cm high, and Northwind Traders ships the legs.\n'
+
+
+def test_lossless_check_names_each_dropped_fact_and_apply_refuses(demo):
+    path = plan_and_write(demo, [merge_item()])
+    rc, out, _ = run('check', path)
+    assert rc == 1
+    assert 'drops "86"' in out
+    before = tree(demo)
+    rc, out, _ = run('apply', path, '--yes')
+    assert rc == 1 and 'plan refused' in out and tree(demo) == before
+    extras = {
+        'a number': ('99 cm', '99'),
+        'a date': ('2026-01-05', '2026-01-05'),
+        'a url': ('https://example.com/x', 'https://example.com/x'),
+        'a wiki link': ('[[Bench Notes]]', '[[Bench Notes]]'),
+        'a name': ('Jane Smith', 'Jane Smith'),
+    }
+    for what, (token, shown) in extras.items():
+        (demo / 'workshop-bench.md').write_text(demo_text('workshop-bench.md') + f'\nExtra: {token}.\n')
+        path = plan_and_write(demo, [merge_item(good_merge_text())])
+        rc, out, _ = run('check', path)
+        assert rc == 1 and f'drops "{shown}"' in out, what
+        (demo / 'workshop-bench.md').write_text(demo_text('workshop-bench.md'))
+    path = plan_and_write(demo, [merge_item(good_merge_text())])
+    assert run('check', path)[0] == 0
+
+
+def test_lossless_check_rejects_bad_targets_reuse_and_stale_files(demo):
+    (demo / 'taken.md').write_text('# Taken\n')
+    path = plan_and_write(demo, [rename_item])
+    plan = json.loads(path.read_text())
+    ok = plan['items'][0]
+
+    def check(*items):
+        path.write_text(json.dumps({'items': list(items)}))
+        return run('check', path)
+
+    assert check(ok)[0] == 0
+    cases = [
+        (dict(ok, to='Winter Tool.md'), 'does not follow'),
+        (dict(ok, to='sub/x.md'), 'same folder'),
+        (dict(ok, id='name-00000000'), 'not in candidates'),
+        (dict(ok, action='merge'), 'does not fit'),
+        (dict(ok, reason=''), 'needs a reason'),
     ]
+    for item, msg in cases:
+        rc, out, _ = check(item)
+        assert rc == 1 and msg in out, msg
+    (demo / 'winter-tool-checklist.md').write_text('# In the way\n')
+    rc, out, _ = check(ok)
+    assert rc == 1 and 'already exists' in out
+    (demo / 'winter-tool-checklist.md').unlink()
+    twice = dict(ok, id=ok['id'])
+    rc, out, _ = check(ok, twice)
+    assert rc == 1 and 'already used' in out
+    (demo / 'Winter Tool Checklist.md').write_text('# Changed\n')
+    rc, out, _ = check(ok)
+    assert rc == 1 and 'changed since the plan' in out
+    path.write_text('{not json')
+    assert run('check', path)[0] == 1
+    assert run('check', demo / 'absent.json')[0] == 2
 
 
-def test_never_modifies_each_proposal_lists_facts_only_in_the_other_note(demo):
-    rc, out, _ = run('dupes', demo, '--dry-run')
-    assert rc == 0
-    near = [ln for ln in out.splitlines() if 'share' in ln]
+def test_lossless_header_must_survive_a_merge(demo):
+    path = plan_and_write(demo, [merge_item(good_merge_text().split('---', 2)[2])])
+    rc, out, _ = run('check', path)
+    assert rc == 1 and 'must keep one' in out
+
+
+def test_apply_waits_for_approval_then_rewrites_links_stubs_and_undo_restores(demo):
+    path = plan_and_write(demo, [rename_item, merge_item(good_merge_text())])
+    before = tree(demo)
+    rc, out, _ = run('apply', path)
+    assert rc == 3 and 'rename Winter Tool Checklist.md' in out and tree(demo) == before
+    assert run('apply', path, '--yes', '--dry-run')[0] == 0 and tree(demo) == before
+    rc, out, err = run('apply', path, '--yes')
+    assert rc == 0, out + err
+    shop = (demo / 'shop-notes.md').read_text()
     assert (
-        len(near) == 1
-        and 'Keep `workshop-bench-v2.md`' in near[0]
-        and 'Facts only in `workshop-bench.md`: 86.' in near[0]
+        '[[winter-tool-checklist]]' in shop
+        and '](winter-tool-checklist.md)' in shop
+        and '![[winter-tool-checklist]]' in shop
     )
-    same = [ln for ln in out.splitlines() if 'same text' in ln]
-    assert len(same) == 1 and 'Facts only in `garden-plan-copy.md`: none.' in same[0]
-    # facts inside the kept note that the other lacks are not listed against it
-    assert '$240' not in near[0]
+    assert 'Winter' not in shop.replace('winter-tool-checklist', '')
+    renamed = (demo / 'winter-tool-checklist.md').read_text()
+    assert 'aliases: [winter tools, "Winter Tool Checklist"]' in renamed
+    assert not (demo / 'Winter Tool Checklist.md').exists()
+    stub = (demo / 'workshop-bench.md').read_text()
+    assert stub.startswith('Moved to [workshop-bench-v2.md](workshop-bench-v2.md).') and 'organize:moved' in stub
+    assert '86 cm' in (demo / 'workshop-bench-v2.md').read_text()
+    assert len(list(demo.glob('organize-journal-*.json'))) == 1
+    # a stub is not a note: index and plan leave it out
+    assert run(demo)[0] == 0
+    assert 'workshop-bench.md' not in (demo / 'README.md').read_text()
+    assert all('workshop-bench.md' not in c['files'] for c in plan_of(demo)['candidates'])
 
 
-def test_dupes_report_goes_to_report_path(demo, tmp_path):
-    target = tmp_path / 'out/report.md'
-    assert run('dupes', demo, '--report', target)[0] == 0
-    assert 'Near-duplicates' in target.read_text() and not (demo / 'organize-report.md').exists()
+def apply_and_undo(demo, items):
+    path = plan_and_write(demo, items)
+    before = tree(demo)
+    assert run('apply', path, '--yes')[0] == 0
+    assert tree(demo) != before
+    journal = next(demo.glob('organize-journal-*.json'))
+    return before, journal
+
+
+def test_undo_restores_a_byte_identical_tree(demo):
+    run('index', demo)
+    (demo / 'plain.md').write_text('# Plain\n\nSee [[Winter Tool Checklist]].\n')
+    before, journal = apply_and_undo(demo, [rename_item, merge_item(good_merge_text())])
+    changed = tree(demo)
+    assert changed != before
+    rc, out, _ = run('undo', journal)
+    assert rc == 0 and tree(demo) == before
+    # undoing twice finds files that no longer match the journal and changes nothing
+    assert run('undo', journal)[0] == 0
+    run('apply', demo / 'plan.json', '--yes')
+    (demo / 'plain.md').write_text('edited after apply\n')
+    newest = sorted(demo.glob('organize-journal-*.json'))[-1]
+    snap = tree(demo)
+    rc, out, _ = run('undo', newest)
+    assert rc == 1 and 'changed since apply' in out and tree(demo) == snap
+
+
+def test_apply_refuses_a_file_changed_since_the_plan_and_an_existing_target(demo):
+    path = plan_and_write(demo, [rename_item])
+    (demo / 'Winter Tool Checklist.md').write_text('# Edited after the plan\n')
+    before = tree(demo)
+    rc, out, _ = run('apply', path, '--yes')
+    assert rc == 1 and 'changed since the plan' in out and tree(demo) == before
+    (demo / 'Winter Tool Checklist.md').write_bytes((SKILL / 'demo/Winter Tool Checklist.md').read_bytes())
+    path = plan_and_write(demo, [rename_item])
+    (demo / 'winter-tool-checklist.md').write_text('# Arrived later\n')
+    rc, out, _ = run('apply', path, '--yes')
+    assert (
+        rc == 1 and 'already exists' in out and (demo / 'winter-tool-checklist.md').read_text() == '# Arrived later\n'
+    )
+
+
+def test_apply_headerless_rename_leaves_a_stub_and_links_follow(demo, tmp_path):
+    (demo / 'My Plain Note.md').write_text('# Plain\n\nNo header here.\n')
+    (demo / 'linker.md').write_text('Go to [[My Plain Note|that note]] or [x](./My%20Plain%20Note.md#top).\n')
+    run('plan', demo)
+    c = next(c for c in plan_of(demo)['candidates'] if c['files'] == ['My Plain Note.md'])
+    plan = demo / 'plan.json'
+    plan.write_text(
+        json.dumps(
+            {
+                'items': [
+                    {
+                        'id': c['id'],
+                        'action': 'rename',
+                        'from': 'My Plain Note.md',
+                        'to': 'my-plain-note.md',
+                        'reason': 'rule',
+                    }
+                ]
+            }
+        )
+    )
+    assert run('apply', plan, '--yes')[0] == 0
+    assert (demo / 'my-plain-note.md').read_text() == '# Plain\n\nNo header here.\n'
+    assert (demo / 'My Plain Note.md').read_text().startswith('Moved to [my-plain-note.md](my-plain-note.md).')
+    assert (demo / 'linker.md').read_text() == 'Go to [[my-plain-note|that note]] or [x](my-plain-note.md#top).\n'
+
+
+def test_apply_ambiguous_stem_links_are_left_alone(demo):
+    (demo / 'Other Dir').mkdir()
+    (demo / 'Other Dir/Winter Tool Checklist.md').write_text('# Another one\n')
+    path = plan_and_write(demo, [rename_item])
+    assert run('apply', path, '--yes')[0] == 0
+    assert '[[Winter Tool Checklist]]' in (demo / 'shop-notes.md').read_text()
+    assert '](winter-tool-checklist.md)' in (demo / 'shop-notes.md').read_text()
 
 
 def test_headers_off_by_default_and_never_edit_an_existing_one(demo, tmp_path):
@@ -194,15 +416,7 @@ def test_exit_codes(demo, tmp_path):
     assert run(clean, '--check')[0] == 0
 
 
-def test_never_modifies_a_report_file_the_user_wrote(demo):
-    mine = demo / 'organize-report.md'
-    mine.write_text('# My own report\n\nKeep this.\n')
-    code, _, err = run(demo)
-    assert code == 2 and 'not written by organize' in err
-    assert mine.read_text() == '# My own report\n\nKeep this.\n'
-
-
-def test_never_modifies_headers_skip_a_symlinked_note(demo, tmp_path):
+def test_headers_skip_a_symlinked_note(demo, tmp_path):
     target = tmp_path / 'outside.md'
     target.write_text('# Outside\n\nA note kept elsewhere.\n')
     link = demo / 'link.md'
