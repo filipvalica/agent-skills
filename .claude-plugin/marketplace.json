@@ -1,0 +1,21 @@
+{
+  "name": "filipvalica",
+  "owner": {
+    "name": "filipvalica"
+  },
+  "metadata": {
+    "description": "Skills for AI agents: sanitize documents before an AI reads them, and convert documents and recordings to Markdown."
+  },
+  "plugins": [
+    {
+      "name": "agent-skills",
+      "description": "The sanitize and convert skills.",
+      "source": "./",
+      "strict": false,
+      "skills": [
+        "./skills/sanitize",
+        "./skills/convert"
+      ]
+    }
+  ]
+}

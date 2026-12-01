@@ -1,0 +1,10 @@
+entity	label	alias	Active	source	note
+Contoso Ltd	Client	Contoso Ltd	Y	demo	
+Contoso Ltd	Client	Contoso	Y	demo	
+Fabrikam Inc	Supplier	Fabrikam Inc	Y	demo	
+Fabrikam Inc	Supplier	Fabrikam	Y	demo	
+Lanternfish	Project	Lanternfish	N	demo	parent=Contoso Ltd; ordinary word, on only when Contoso is in the document
+Wavecrest	Project	Wavecrest	Y	demo	
+Jane Roe	Person	Jane Roe	Y	demo	
+John Doe	Person	John Doe	Y	demo	
+Northwind Software	Keep	Northwind Software	Y	demo	a vendor that should stay readable

@@ -1,0 +1,63 @@
+type	find	replace	Active	Note	Validate
+divider			Y	Personal
+literal	Captain Nemo	Name	Y	Example: full name. Replace with your own; names are not found automatically
+literal	Nemo	Name	Y	Example: short name
+regex	N[.]?\s?Nemo	Name	Y	Example: initial plus last name
+literal	Nautilus	Company	Y	Example: employer or organisation
+literal	20,000 Leagues	Address	Y	Example: exact street address
+regex	\b(?:19\d{2}|20[01]\d)-(?:0?[1-9]|1[0-2])-(?:0?[1-9]|[12]\d|3[01])\b	Date of Birth	N	Dates written 1985-03-14 with a year from 1900 to 2019; hides every such date, off by default
+regex	\b(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])/(?:19\d{2}|20[01]\d)\b	Date of Birth	N	Dates written 03/14/1985, month first, year 1900 to 2019; off by default
+regex	(?i)\b(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|Sep(?:t(?:ember)?)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.? \d{1,2}(?:st|nd|rd|th)?,? (?:19\d{2}|20[01]\d)\b	Date of Birth	N	Dates written March 14, 1985, year 1900 to 2019; off by default
+divider			Y	Secrets and tokens
+regex	-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----(?:[\s\S]*?-----END (?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?-----|(?:\s*[A-Za-z0-9+/=]{16,})+)	Private Key	Y	PEM or PGP private key block; without its END line, the key lines that follow BEGIN
+regex	(?i)\b(?:sk-)?(?:ssh-(?:rsa|ed25519|dss)|ecdsa-sha2-nistp\d+)(?:@openssh\.com)? AAAA[A-Za-z0-9+/]+={0,3}(?: [^\s@]+@[^\s@]+)?	SSH Public Key	Y	SSH public key with its user@host comment
+regex	\bgh[pousr]_[A-Za-z0-9]{36,}\b	GitHub Token	Y	GitHub token: ghp_, gho_, ghu_, ghs_, ghr_
+regex	\bgithub_pat_[A-Za-z0-9_]{22,255}\b	GitHub Token	Y	GitHub fine-grained token
+regex	\b(?:AKIA|ASIA)[0-9A-Z]{16}\b	AWS Access Key	Y	AWS access key id, long-term or temporary
+regex	\bAIza[0-9A-Za-z\-_]{35}\b	Google API Key	Y	Google API key
+regex	\bsk-ant-[A-Za-z0-9_\-]{20,}\b	Anthropic Key	Y	Anthropic API key
+regex	\bsk-(?:proj-)?(?=[A-Za-z0-9_\-]*\d)[A-Za-z0-9_\-]{20,}\b	OpenAI Key	Y	OpenAI API key; must contain a digit
+regex	\b(?:xoxe\.)?xox[abeprs]-[0-9A-Za-z-]{10,}\b|\bxapp-\d-[0-9A-Za-z-]{10,}\b	Slack Token	Y	Slack token, all formats
+regex	\b(?:[sr]k_(?:live|test)|whsec)_[0-9a-zA-Z]{24,}\b	Stripe Key	Y	Stripe secret, restricted and webhook signing keys
+regex	\bsq0(?:atp|csp)-[0-9A-Za-z\-_]{22,}\b|\bEAAA[0-9A-Za-z\-_]{60}\b	Square Token	Y	Square access token or application secret
+regex	https://hooks\.slack\.com/services/T[A-Za-z0-9_]{8,12}/B[A-Za-z0-9_]{8,12}/[A-Za-z0-9_]{24}	Slack Webhook	Y	Slack incoming webhook URL
+regex	https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/webhooks/[0-9]{17,20}/[A-Za-z0-9\-_]{60,68}	Discord Webhook	Y	Discord webhook URL
+regex	\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b	JWT	Y	JSON Web Token (three base64url parts)
+regex	(?i)(?!["']?[a-z0-9_.-]{0,80}(?:endpoint|url|uri|path|file|name|expiry|expires|type|ttl|header|count|limit|length)["']?\s*[=:])(?:"(?:[a-z0-9]{1,30}[_.-]){0,4}[a-z0-9]{0,20}(?:api[_-]?key|secret|token|access[_-]?key|private[_-]?key)(?:key|value|id)?(?:[_-][a-z0-9]{1,30}){0,4}"|'(?:[a-z0-9]{1,30}[_.-]){0,4}[a-z0-9]{0,20}(?:api[_-]?key|secret|token|access[_-]?key|private[_-]?key)(?:key|value|id)?(?:[_-][a-z0-9]{1,30}){0,4}'|\b(?:[a-z0-9]{1,30}[_.-]){0,4}[a-z0-9]{0,20}(?:api[_-]?key|secret|token|access[_-]?key|private[_-]?key)(?:key|value|id)?(?:[_-][a-z0-9]{1,30}){0,4})(?:=(?:(?=[A-Za-z0-9_\-+/=.~]*\d)(?=[A-Za-z0-9_\-+/=.~]*[a-z])[A-Za-z0-9_\-+/=.~]{6,}|[A-Za-z0-9_\-+/=.~]{16,})(?![\w(\[])|\s*[=:]\s*(?:"(?:(?=[^"\s]*\d)[^"\s]{6,}|[^"\s]{16,})"|'(?:(?=[^'\s]*\d)[^'\s]{6,}|[^'\s]{16,})'|(?=[A-Za-z0-9_\-+/=.~]*\d)(?=[A-Za-z0-9_\-+/=.~]*[a-z])[A-Za-z0-9_\-+/=.~]{8,}(?![\w(\[])))	API Key	Y	Named secret such as api_key=..., "accessToken": "..." or CLIENT_SECRET=...; the name is hidden with the value. Skips names ending in url, path, type, name and the like, and secrets with spaces in them
+regex	(?<=://[^\s:/@]{0,64}:)[^\s/]{1,128}(?=@)	URL Password	Y	Password inside a connection URL such as postgres://user:password@host; a password containing / is not caught
+regex	(?i)\bbearer\s+(?=[A-Za-z0-9\-._~+/]*\d)[A-Za-z0-9\-._~+/]{20,}=*	Bearer Token	Y	Authorization: Bearer header value of 20 or more characters; must contain a digit, so the word bearer in a sentence is left alone
+regex	(?i)["']?\b(?:[a-z0-9]{1,30}[_-]){0,4}(?:password|passwd|pwd|passphrase)["']?(?:\s*[=:]\s*["']?(?!(?:required|optional|null|none|true|false|string)\b)[^\s"']{4,}["']?|\s+is\s+(?=\S*[\d!@#$%^&*])\S{6,})	Password	N	password=..., "password": "..." or "password is ..."; off by default because it also hides ordinary lines that only mention a password. Turn it on before pasting config or .env files
+divider			Y	Core identifiers
+regex	\b(?!git@)[A-Za-z0-9À-ɏ._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.(?!(?:png|jpe?g|gif|svg|webp)\b)[A-Za-z]{2,}\b	Email	Y	Email address; skips image file names and git@ remotes
+regex	\b(?!000|666)\d{3}([- ])(?!00)\d{2}\1(?!0000)\d{4}\b	SSN	Y	US Social Security number with dashes or spaces; nine digits with no separators are not caught
+regex	\b[A-Za-z]{2}\d{2}(?: ?[A-Za-z0-9]{4}){2,7}(?: ?[A-Za-z0-9]{1,3})?\b	IBAN	Y	IBAN, with or without spaces, any case; must pass the IBAN checksum	iban
+regex	\b(?=4|5|6|3[04-9]|2[2-7])\d{4}[ .-]?(?:\d[ .-]?){8,14}\d\b	Credit Card	Y	13 to 19 digit card number starting like a real card with four digits together, then optional spaces, dots or dashes	luhn
+regex	(?<![\d-])(?:\+?1[-.\s]?)?(?:\(?[2-9]\d{2}\)?[-.\s]\d{3}[-.\s]\d{4}|\([2-9]\d{2}\)\d{3}[-.\s]?\d{4}|[2-9]\d{2}[2-9]\d{6})(?![\d-])	Phone	Y	US or Canada phone number, with or without +1; other countries and seven digit numbers are not caught. Runs after the token rules so it cannot split a token
+regex	(?<![\d.]|[Vv]ersion\s)\b(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\b(?!\.\d)	IPv4	Y	IPv4 address
+regex	\b(?:[A-Fa-f0-9]{1,4}:){7}[A-Fa-f0-9]{1,4}\b	IPv6	Y	Full IPv6 address
+regex	(?<![:\w])(?=[A-Fa-f:]*\d)(?:[A-Fa-f0-9]{1,4}:){1,7}:(?:[A-Fa-f0-9]{1,4}(?::[A-Fa-f0-9]{1,4}){0,6})?(?![:\w])	IPv6	Y	Shortened IPv6 address with ::; the loopback ::1 is not caught
+regex	\b[0-9A-Fa-f]{2}([:-])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}\b|\b(?:[0-9A-Fa-f]{4}\.){2}[0-9A-Fa-f]{4}\b	MAC Address	Y	MAC address with colons, dashes or Cisco dots
+regex	(?i)\b(?=[a-hj-npr-z0-9]{0,16}\d)[a-hj-npr-z0-9]{17}\b	VIN	N	Vehicle identification number; matches any 17 character code with a digit, off by default
+divider			Y	Financial
+regex	\b[A-Z]{6}[A-Z0-9]{2}(?:[A-Z0-9]{3})?\b	SWIFT BIC	N	SWIFT/BIC; also matches ordinary 8 or 11 letter uppercase words, off by default
+regex	\b\d{9}\b	Routing Number	N	US ABA routing number; nine digits that pass the routing checksum, off by default	aba
+regex	\b\d{10,12}\b	Bank Account	N	Generic 10 to 12 digit number, off by default
+regex	(?<![\d-])[0-9]{2}-?[0-9]{2}-?[0-9]{2}(?![\d-])	UK Sort Code	N	Six digits such as 12-34-56; matches any six digit number, off by default
+regex	(?<![\d-])[0-9]{3}-?[0-9]{3}(?![\d-])	AU BSB	N	Six digits such as 123-456; matches any six digit number, off by default
+divider			Y	Government and medical IDs
+regex	\b(?!BG|GB|NK|KN|TN|NT|ZZ)[A-CEGHJ-PR-TW-Z][A-CEGHJ-NPR-TW-Z] ?(?:[0-9]{2} ?){3}[A-D]\b	UK NINO	N	UK National Insurance number, off by default
+regex	\b[0-9]{3}[- ]?[0-9]{3}[- ]?[0-9]{3}\b	CA SIN	N	Canadian SIN; must pass its checksum, off by default	luhn
+regex	\b[A-Z]{2}[0-9]{6}\b	CA Passport	N	Two capital letters then six digits; matches any code of that shape, off by default
+regex	\b\d{9}[A-Z]{2}\b	Passport	N	Generic passport-like, off by default
+regex	\b[1-9]\d{9}\b	US NPI	N	10 digit provider id that passes the NPI checksum, off by default	npi
+regex	\b\d{2,3}-\d{2}-\d{4}\b	Insurance Policy	N	Generic policy number, off by default
+divider			Y	Location
+regex	(?<![\d.])[-+]?(?:[1-8]?\d\.\d{3,}|90\.0+),\s*[-+]?(?:180\.0+|(?:1[0-7]\d|[1-9]?\d)\.\d{3,})	GPS	N	Latitude, longitude pair with 3 or more decimals, off by default
+regex	\b[0-9]{5}(?:-[0-9]{4})?\b	ZIP Code	N	US ZIP or ZIP+4, off by default
+regex	\b\d{1,5}\s(?:[NSEW]\.?\s)?(?:[A-Z][a-z]+\s?){1,3}(?:St|Street|Rd|Road|Ave|Avenue|Blvd|Boulevard|Lane|Ln|Dr|Drive|Ct|Court|Way|Pl|Place|Pkwy|Parkway|Cir|Circle|Ter|Terrace|Trl|Trail|Hwy|Highway)\b	Street Address	N	US street address with capitalised words, off by default
+regex	(?:https?://|www\.)[^\s/$.?#][^\s]*	URL	N	Any URL starting http, https or www, off by default
+divider			Y	Security questions
+regex	(?i)\bmother['’]s maiden name(?:(?:\s+(?:is|was)\s+|\s*[:=]\s*)\S+)?	Security Question	N	Hides the phrase and the one word after "is", "was" or a colon; off by default
+regex	(?i)\bfavou?rite teacher(?:(?:\s+(?:is|was)\s+|\s*[:=]\s*)\S+)?	Security Question	N	Hides the phrase and the one word after "is", "was" or a colon; off by default
+regex	(?i)\bfirst pet(?:(?:\s+(?:is|was)\s+|\s*[:=]\s*)\S+)?	Security Question	N	Hides the phrase and the one word after "is", "was" or a colon; off by default
+regex	(?i)\bhigh school name(?:(?:\s+(?:is|was)\s+|\s*[:=]\s*)\S+)?	Security Question	N	Hides the phrase and the one word after "is", "was" or a colon; off by default

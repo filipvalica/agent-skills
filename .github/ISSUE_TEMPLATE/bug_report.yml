@@ -1,0 +1,41 @@
+name: Bug report
+description: A skill does not work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not paste real documents, names, maps or reports. Reproduce the problem on the demo files or on made-up text.
+  - type: dropdown
+    id: skill
+    attributes:
+      label: Skill
+      options:
+        - sanitize
+        - convert
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: The command you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. ...\n2. ..."
+  - type: input
+    id: version
+    attributes:
+      label: Commit
+      description: "Output of: git rev-parse --short HEAD"
+  - type: input
+    id: system
+    attributes:
+      label: OS, Python and agent
+      placeholder: "Ubuntu 24.04, Python 3.12, Claude Code 2.1.x"
+    validations:
+      required: true

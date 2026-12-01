@@ -1,0 +1,21 @@
+{
+ "_help": "Copy to ~/.config/agent-skills/sanitize/settings.json and edit. Relative paths resolve against the folder this file is in. Every key is optional. rules: your own rule files (same TSV format as assets/rules.tsv), applied after the shipped ones.",
+ "terms": "demo/terms.tsv",
+ "rules": [],
+ "state_dir": "~/.local/state/agent-skills/sanitize",
+ "dictionary": "/usr/share/dict/words",
+ "docling": "docling",
+ "path_stopwords": [],
+ "own_documents": {
+  "_help": "Documents your own side wrote stay readable: a filename marker, a creator listed here or in people_csv, or a path in pinned_list (relative to pinned_root).",
+  "filename_pattern": "\\[internal\\]",
+  "names": [],
+  "people_csv": [],
+  "people_lists": [],
+  "pinned_list": "",
+  "pinned_root": "."
+ },
+ "sheet_csvs": false,
+ "drop_trailing_section": "",
+ "_help_extras": "sheet_csvs: workbooks also get one sanitized CSV per sheet. drop_trailing_section: a heading line such as \"## Related\"; a final section under it is left out of the input (for notes apps that append generated link lists)."
+}

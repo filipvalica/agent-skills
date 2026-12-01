@@ -1,0 +1,15 @@
+# Allowed hits for public-scan and the release gate's secret scanners.
+# The author's own name and handle belong in the license and in links to the author's repos.
+(?i)^filip$
+(?i)^valica$
+# Redaction rule files show the shapes they catch, connection-string passwords included.
+path: skills/sanitize/assets/airedactx_rules.tsv
+path: skills/sanitize/assets/rules.tsv
+# A redaction tool's tests and demo are fake contacts on purpose (example.com, contoso.example, 555-01xx numbers).
+path: skills/sanitize/tests/*
+path: skills/sanitize/demo/*
+jane\.roe@example\.com
+# Standards clause numbers and Python slice syntax in code comments, not addresses.
+^4\.3\.4\.3$
+^[12]::$
+^6789012345$

@@ -1,0 +1,9 @@
+line-length = 120
+
+[lint]
+select = ["E", "F", "W", "B"]
+# Combined stdlib imports on one line is the house style.
+ignore = ["E401"]
+
+[format]
+quote-style = "preserve"

@@ -1,0 +1,7 @@
+settings.json
+settings.conf
+*.local.*
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+RELEASE-GATE.md
