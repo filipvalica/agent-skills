@@ -35,6 +35,7 @@ DEFAULTS = {
     'near_dup': 0.8,
     'embed_url': '',
     'embed_model': '',
+    'embed_key_env': '',
     'similar': 0.9,
     'naming': 'kebab-case',
     'index_heading': '## In this folder',
@@ -82,8 +83,8 @@ def load_settings(named):
     sim = cfg['similar']
     if isinstance(sim, bool) or not isinstance(sim, (int, float)) or not 0 < sim <= 1:
         die('similar must be a number above 0 and at most 1')
-    if not isinstance(cfg['embed_url'], str) or not isinstance(cfg['embed_model'], str):
-        die('embed_url and embed_model must be strings')
+    if not all(isinstance(cfg[k], str) for k in ('embed_url', 'embed_model', 'embed_key_env')):
+        die('embed_url, embed_model and embed_key_env must be strings')
     if not isinstance(cfg['write_headers'], bool):
         die('write_headers must be true or false')
     if not isinstance(cfg['exclude'], list) or not isinstance(cfg['tags_file'], str):
@@ -404,12 +405,13 @@ def cand_id(kind, files):
 def chunks(text, size=1500):
     '''Paragraph groups of about `size` characters; the unit the embedding model sees.'''
     out, cur = [], ''
-    for para in re.split(r'\n\s*\n', text):
-        para = para.strip()
-        if cur and len(cur) + len(para) > size:
-            out.append(cur)
-            cur = ''
-        cur = f'{cur}\n\n{para}' if cur else para
+    for block in re.split(r'\n\s*\n', text):
+        block = block.strip()
+        for para in (block[i : i + size] for i in range(0, len(block), size)):
+            if cur and len(cur) + 2 + len(para) > size:
+                out.append(cur)
+                cur = ''
+            cur = f'{cur}\n\n{para}' if cur else para
     return [c for c in out + [cur] if c.strip()]
 
 
@@ -417,12 +419,14 @@ def embed(texts, cfg, batch=32):
     '''Vectors from an OpenAI-compatible embeddings endpoint, such as a model server on this machine.'''
     import urllib.request
 
+    headers = {'Content-Type': 'application/json'}
+    key = os.environ.get(cfg['embed_key_env'], '') if cfg['embed_key_env'] else ''
+    if key:
+        headers['Authorization'] = f'Bearer {key}'
     vecs = []
     for i in range(0, len(texts), batch):
         body = json.dumps({'model': cfg['embed_model'], 'input': texts[i : i + batch]}).encode()
-        req = urllib.request.Request(
-            cfg['embed_url'].rstrip('/') + '/embeddings', body, {'Content-Type': 'application/json'}
-        )
+        req = urllib.request.Request(cfg['embed_url'].rstrip('/') + '/embeddings', body, headers)
         with urllib.request.urlopen(req, timeout=300) as r:
             data = json.load(r)['data']
         if len(data) != len(texts[i : i + batch]):

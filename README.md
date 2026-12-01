@@ -190,6 +190,7 @@ Exit codes: 0 done, 1 findings (only with `--check`) or a plan that fails check,
 | `write_headers` | `false` | add `date`, `tags` and `source` to a note that has no header; an existing header is only ever extended with an alias |
 | `near_dup` | `0.8` | shared share of text (5-word runs) that makes two notes near-duplicates |
 | `embed_url`, `embed_model` | off | an OpenAI-compatible base URL (for example `http://localhost:11434/v1`) and model name; set both to turn on the `similar` stage |
+| `embed_key_env` | none | the name of an environment variable holding the endpoint's key, sent as a bearer token |
 | `similar` | `0.9` | chunk cosine that pairs two notes alike in meaning |
 | `naming` | `kebab-case` | file-name rule: `kebab-case` or `date-prefix` (`2026-03-02-garden-plan`) |
 | `index_heading`, `index_start`, `index_end`, `index_separator`, `index_empty_line`, `index_tags`, `title_keys` | organize defaults | shape of the index block and which header keys name a note |
@@ -242,7 +243,7 @@ Ubuntu 24.04 with Claude Code 2.1.333: installed from this repo as a plugin, and
 sanitize has 31 unit tests (`python3 -m pytest skills/sanitize/tests -q`), covering the demo end to end, each rule
 stage, restore, and the settings errors. convert has 15 tests (`python3 -m pytest skills/convert/tests -q`),
 covering the demo end to end (each file reaches pdftotext, Docling or Whisper), the skip, size and number guards,
-an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 24 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, the plan, the optional meaning match against a stub endpoint (off, on, down), the lossless check, apply with its links and stubs (relative wiki links included), undo, headers and the exit codes. organize-media has 16 tests (`python3 -m pytest skills/organize-media/tests -q`), covering the demo plan, the unsafe edits `check` names, approval, a changed file, the quarantine and `verify`, and an undo that restores the tree byte for byte. Anything else, including macOS and other agents, is untested.
+an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 26 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, the plan, the optional meaning match against a stub endpoint (off, on, down), the lossless check, apply with its links and stubs (relative wiki links included), undo, headers and the exit codes. organize-media has 16 tests (`python3 -m pytest skills/organize-media/tests -q`), covering the demo plan, the unsafe edits `check` names, approval, a changed file, the quarantine and `verify`, and an undo that restores the tree byte for byte. Anything else, including macOS and other agents, is untested.
 
 ## Get help
 

@@ -454,6 +454,7 @@ def embed_server():
 
     class H(BaseHTTPRequestHandler):
         def do_POST(self):
+            seen.auth.append(self.headers.get('Authorization'))
             body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             seen.extend(body['input'])
             data = [
@@ -472,6 +473,7 @@ def embed_server():
     srv = HTTPServer(('localhost', 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     seen.short = short
+    seen.auth = []
     yield f'http://localhost:{srv.server_port}/v1', seen
     srv.shutdown()
 
@@ -570,3 +572,25 @@ def test_similar_down_short_response_is_skipped_not_silent(tmp_path, embed_serve
     doc = plan_of(f)
     assert 'similar' not in {c['kind'] for c in doc['candidates']}
     assert doc['skipped'] and 'got' in doc['skipped'][0] and 'similar: skipped' in err
+
+
+def test_similar_on_sends_the_key_named_by_embed_key_env(tmp_path, embed_server):
+    url, seen = embed_server
+    f = meaning_folder(tmp_path)
+    s = tmp_path / 'settings.json'
+    s.write_text(json.dumps({'embed_url': url, 'embed_model': 'any', 'embed_key_env': 'MY_EMBED_KEY'}))
+    env = {'PATH': os.environ['PATH'], 'HOME': str(tmp_path), 'MY_EMBED_KEY': 'k123'}
+    p = subprocess.run(
+        [sys.executable, str(SCRIPT), 'plan', str(f), '--settings', str(s)], env=env, capture_output=True, text=True
+    )
+    assert p.returncode == 0, p.stderr
+    assert seen.auth and set(seen.auth) == {'Bearer k123'}
+    assert 'k123' not in (f / 'candidates.json').read_text() + p.stdout + p.stderr
+
+
+def test_similar_chunks_never_exceed_the_size():
+    mod = load_module()
+    text = 'Short intro.\n\n' + 'x' * 10000 + '\n\nTail paragraph.\n'
+    parts = mod.chunks(text, size=1500)
+    assert parts and max(map(len, parts)) <= 1500
+    assert ''.join(parts).replace('\n', '').count('x') == 10000
