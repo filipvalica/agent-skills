@@ -1,0 +1,8 @@
+{
+ "_help": "Names, extensions and filename patterns that are advertising or system clutter in a downloaded library. Your settings add to these; they never replace them.",
+ "names": ["thumbs.db", ".ds_store", "._.ds_store", "desktop.ini", "diypromo.txt", "tutsnode.net.txt",
+           "more free books.txt", "free audiobook version.txt", "latest magazines & wallpapers collection.txt"],
+ "exts": [".url", ".nfo"],
+ "patterns": ["downloaded[ _]from", "tracked[ _]by", "visit me on facebook", "free more ebooks? downloads?",
+              "^important\\s*!\\s*readme\\.txt$", "^get more ebooks here", "bookrar"]
+}

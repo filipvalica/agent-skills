@@ -1,0 +1,9 @@
+{
+ "_help": "Copy to ~/.config/agent-skills/organize-media/settings.json and edit. Every key is optional and adds to what ships. exclude: globs (relative to the folder you organize) for folders another tool manages, such as a TV or movie manager; they are never listed, planned or touched. quarantine_dir: the folder name junk and duplicates move to, inside the library. junk_names, junk_exts, junk_patterns: more junk on top of assets/junk.json (patterns are case-insensitive regular expressions). release_tokens: more release-tag words on top of assets/release-tokens.txt.",
+ "exclude": ["Shows", "Movies"],
+ "quarantine_dir": "_cleanup_quarantine",
+ "junk_names": ["readme - more downloads.txt"],
+ "junk_exts": [],
+ "junk_patterns": ["^sample\\b"],
+ "release_tokens": ["remastered"]
+}
