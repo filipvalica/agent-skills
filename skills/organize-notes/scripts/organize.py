@@ -425,6 +425,8 @@ def embed(texts, cfg, batch=32):
         )
         with urllib.request.urlopen(req, timeout=300) as r:
             data = json.load(r)['data']
+        if len(data) != len(texts[i : i + batch]):
+            raise ValueError(f'asked for {len(texts[i : i + batch])} vectors, got {len(data)}')
         vecs += [d['embedding'] for d in sorted(data, key=lambda d: d['index'])]
     return vecs
 

@@ -439,13 +439,18 @@ def load_module():
     return mod
 
 
+class Seen(list):
+    pass
+
+
 @pytest.fixture
 def embed_server():
     '''A stub OpenAI-compatible embeddings endpoint: harbour and port texts point one way, the rest another.'''
     import threading
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
-    seen = []
+    seen = Seen()
+    short = []
 
     class H(BaseHTTPRequestHandler):
         def do_POST(self):
@@ -454,7 +459,7 @@ def embed_server():
             data = [
                 {'index': i, 'embedding': [1.0, 0.0] if ('harbour' in t or 'port' in t) else [0.0, 1.0]}
                 for i, t in enumerate(body['input'])
-            ]
+            ][: -1 if short else None]
             out = json.dumps({'data': data}).encode()
             self.send_response(200)
             self.send_header('Content-Type', 'application/json')
@@ -466,6 +471,7 @@ def embed_server():
 
     srv = HTTPServer(('localhost', 0), H)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    seen.short = short
     yield f'http://localhost:{srv.server_port}/v1', seen
     srv.shutdown()
 
@@ -551,3 +557,16 @@ def test_relative_wiki_rename_follows_and_undo_restores(tmp_path):
     assert run('undo', journal)[0] == 0
     after = {k: v for k, v in snapshot(f).items() if not k.startswith('organize-journal') and k != 'candidates.json'}
     assert after == {k: v for k, v in before.items()}
+
+
+def test_similar_down_short_response_is_skipped_not_silent(tmp_path, embed_server):
+    url, seen = embed_server
+    seen.short.append(True)
+    f = meaning_folder(tmp_path)
+    s = tmp_path / 'settings.json'
+    s.write_text(json.dumps({'embed_url': url, 'embed_model': 'any', 'exclude': ['private']}))
+    rc, out, err = run('plan', f, settings=s)
+    assert rc == 0, err
+    doc = plan_of(f)
+    assert 'similar' not in {c['kind'] for c in doc['candidates']}
+    assert doc['skipped'] and 'got' in doc['skipped'][0] and 'similar: skipped' in err
