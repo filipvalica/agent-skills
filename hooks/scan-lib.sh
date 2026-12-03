@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared by pre-commit and pre-push. Sourced, never run.
 #
 # scan_dir DIR: check a folder of exported files. Returns 1 on any finding.
