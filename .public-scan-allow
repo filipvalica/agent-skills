@@ -15,3 +15,5 @@ jane\.roe@example\.com
 ^6789012345$
 # Public contact address, added on purpose by Filip 2026-12-05 (README Get help)
 ^me@filipvalica\.com$
+# Filip's GitHub noreply address: every commit is authored with it on purpose
+^111070955\+filipvalica@users\.noreply\.github\.com$
