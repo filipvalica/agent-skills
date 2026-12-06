@@ -1,16 +1,16 @@
 # agent-skills
 
-Claude Code skills that hide names and numbers in a document before an AI reads it, turn files into Markdown, and keep a notes folder tidy.
-They also work in other agents that read the [Agent Skills](https://agentskills.io) format.
+Claude Code skills that keep your second brain (your notes and files) organized and formatted for agent access. They work with agents that read the [Agent Skills](https://agentskills.io) format.
 
 Status: new. Settings keys may still change.
 
 | Skill | What it does |
 |---|---|
-| [sanitize](skills/sanitize) | Swaps company, people, project and money values in a document for numbered placeholders before an AI reads it, and puts them back afterwards. |
-| [convert](skills/convert) | Turns documents, scans and recordings into Markdown, cheapest tool first: pdftotext for PDFs with text, Docling for scans and Office files, Whisper for audio and video. |
-| [organize-notes](skills/organize-notes) | Keeps a folder of Markdown notes tidy: a README index in each folder, a tag check against your fixed list, and duplicate merges and renames through a checked, approved plan with undo. Never deletes a note. |
+| [sanitize](skills/sanitize) | Swaps company, people, project and money values in a document [regex rules] for numbered placeholders before an LLM reads it, and puts them back afterwards. |
+| [convert](skills/convert) | Turns documents, scans and recordings into Markdown (.md) using existing open source tools, most token-efficient tool first: pdftotext for PDFs with text, Docling for scans and Office files, Whisper for audio and video ([poppler](https://gitlab.freedesktop.org/poppler/poppler), [Docling](https://github.com/docling-project/docling), [Whisper](https://github.com/openai/whisper)). |
+| [organize-notes](skills/organize-notes) | Keeps a folder of Markdown notes tidy: a README index in each folder, a tag check against your fixed list of tags, and merges and renames duplicate files through a checked, approved plan with undo. Never deletes a note. |
 | [organize-media](skills/organize-media) | Cleans up a library of books, audiobooks, music, downloads or a drive dump: finds junk, exact duplicates and scene-tagged names, moves files into a category tree, quarantines instead of deleting, and can undo the whole run. |
+| [deep-research](skills/deep-research) | Researches a question across many sources and writes a note where every claim links to its exact page; a fresh reviewer then re-reads the cited pages and downgrades claims that say more than their source. |
 
 ## Install
 
@@ -38,12 +38,12 @@ Before you hand a sensitive document to an AI, swap the names that matter for nu
 Afterwards, put the real values back into whatever the AI wrote.
 
 ```
-Contoso Ltd has engaged Fabrikam Inc under contract CTE-4471902. Contact: Jane Roe, jane.roe@example.com.
-{{Client-1}} has engaged {{Supplier-1}} under contract {{Ref-1}}. Contact: {{Person-1}}, {{Email-1}}.
+Jane Roe sees Dr. John Doe at Lakeside Family Clinic. Insurer: Contoso Health, policy CTE-4471902. Email: jane.roe@example.com.
+{{Person-1}} sees Dr. {{Person-2}} at {{Clinic-1}}. Insurer: {{Insurer-1}}, policy {{Ref-1}}. Email: {{Email-1}}.
 ```
 
 The source file is never changed. The tool writes `<name> [sanitized].md` beside it and keeps the placeholder
-map in a private state folder, so the copy can go to an AI, a contractor or a forum.
+map in a private state folder, so the copy can go to an AI, a doctor's portal or a forum.
 
 **Requires** Python 3.10+. Optional: `regex` (two look-behind rules), `openpyxl` / `xlrd` (workbooks),
 `pdftotext` and [Docling](https://github.com/docling-project/docling) (PDF and Office files).
@@ -51,10 +51,10 @@ map in a private state folder, so the copy can go to an AI, a contractor or a fo
 **Try it** from `skills/sanitize`:
 
 ```bash
-cp demo/service-agreement.md /tmp/
-python3 scripts/sanitize.py /tmp/service-agreement.md --dry-run   # writes to the runs folder only
-python3 scripts/sanitize.py /tmp/service-agreement.md             # writes "/tmp/service-agreement [sanitized].md"
-python3 scripts/sanitize.py --restore "/tmp/service-agreement [sanitized].md"
+cp demo/medical-history.md /tmp/
+python3 scripts/sanitize.py /tmp/medical-history.md --dry-run   # writes to the runs folder only
+python3 scripts/sanitize.py /tmp/medical-history.md             # writes "/tmp/medical-history [sanitized].md"
+python3 scripts/sanitize.py --restore "/tmp/medical-history [sanitized].md"
 ```
 
 **Set it up for your own documents:**
@@ -66,34 +66,37 @@ python3 scripts/sanitize.py --restore "/tmp/service-agreement [sanitized].md"
    hidden and "a glimmer of hope" is not. Multi-word aliases match in any case.
    - `Active=N` keeps a row off, for names that are also ordinary words. The report lists the ones that still
      appear so you can turn on the real ones.
-   - `parent=<entity>` in the note turns an off row on in a document that also names that entity: a codename
-     like "Lanternfish" is hidden in a Contoso document and left alone everywhere else.
-   - Label `Keep` names something that must stay readable (a vendor, a public place) and is never taken for a
+   - `parent=<entity>` in the note turns an off row on in a document that also names that entity: a name
+     like "Willow" is hidden in a document about Jane Roe and left alone everywhere else.
+   - Label `Keep` names something that must stay readable (a pharmacy, a public place) and is never taken for a
      person.
 3. Optional: `python3 scripts/build_names.py` (needs `pip install names-dataset`) builds the first-name and
    surname lists for the person check. Without them, only people in your terms file are hidden.
-4. Add a word as you go and keep it: `--term "Wavecrest=Project" --save-terms`.
+4. Add a word as you go and keep it: `--term "Riverbend Orthopedics=Clinic" --save-terms`.
 5. Optional: `"sheet_csvs": true` also writes one sanitized CSV per workbook sheet, and
    `"drop_trailing_section": "## Related"` leaves a notes app's generated link list out of the copy.
 
 **What it catches:** your terms; the [AIRedactX](https://github.com/filipvalica/airedactx) rules (secrets and
-tokens, email, phone, IBAN, card numbers); `assets/rules.tsv` (URLs, contract and document numbers, amounts and
-rates, tax, bank and PO numbers, discount percentages, seat counts, coordinates, export-control codes); any
-rule files of your own listed under `rules` in the settings (same format, applied after these); and people
+API tokens, email, phone, IBAN, card numbers); `assets/rules.tsv` (URLs, contract and document numbers, amounts and
+rates, tax, bank and PO numbers, coordinates, export-control codes); any rule files of your own listed under `rules` in the settings (same format, applied after these); and people
 written "First [M.] Last" or "Last, First".
 
-**Checks on every run:** a second pass over the output must change nothing; words from the folder name (usually
-the client) that survive fail the run with exit 1; and the report, which holds real values and stays in the
+**Checks on every run:** a second pass over the output must change nothing; words from the folder's name that survive fail the run with exit 1; and the report, which holds real values and stays in the
 runs folder, lists off terms that still appear and name-shaped pairs that were passed over.
 
 **Own documents:** only documents that came from outside need sanitizing. `own_documents` in the settings skips
-a file whose name matches a marker, whose creator is one of your people, or that is on a pinned list.
+a file whose name matches a marker, that you or someone on your team created, or that is on a pinned list.
 
 **Tests:** `python3 -m pytest skills/sanitize/tests -q`
 
+**How I use it:** I pulled years of doctor's notes, lab results and insurance letters into one medical history
+file, then sanitized it so an AI could help me read it without seeing my name, policy numbers or providers. I do
+the same with tax papers, rental leases and bank statements before asking for help with a budget or a form. The
+map stays on my machine, so I can put the real names back into whatever the AI writes.
+
 ## convert
 
-Any document, scan or recording to Markdown, so an agent (or you) can read and search it, with the cheapest tool
+Any document, scan or recording to Markdown, so an agent or you can read and search it, with the cheapest tool
 that does the job:
 
 | Input | Tool | Typical time |
@@ -103,8 +106,7 @@ that does the job:
 | .txt | copied | instant |
 | Audio and video | [Whisper](https://github.com/openai/whisper) | about real time on CPU |
 
-On PDFs that already contain text, pdftotext is a hundred times faster than a layout model and keeps form values
-on the same line as their labels. A PDF counts as a scan below 100 characters of text per page.
+On PDFs that already contain text, pdftotext is 100x faster than a layout model and keeps form values on the same line as their labels. A PDF counts as a scan below 100 characters of text per page.
 
 **Requires** Linux or WSL (bash 4.3+, GNU find):
 
@@ -154,6 +156,11 @@ read (.doc, .ppt, .rtf, .epub). Convert those to .docx or .pptx first, for examp
 **Tests:** `python3 -m pytest skills/convert/tests -q` (needs `pypdf`; the demo test is skipped without Docling and
 Whisper).
 
+**How I use it:** scans, PDFs and Office files land in a folder that syncs from Google Drive. A
+nightly cron job runs convert over that folder, so by morning each new file has a Markdown copy beside it.
+Files that already have one are skipped, so the job stays cheap. My agent then searches and quotes the
+Markdown instead of opening the originals.
+
 ## organize-notes
 
 Point it at a folder of Markdown notes. It indexes and tag-checks without changing what you wrote, and it merges duplicates and fixes file names only through a plan your agent writes, a script checks and you approve.
@@ -199,6 +206,12 @@ Exit codes: 0 done, 1 findings (only with `--check`) or a plan that fails check,
 
 **Tests:** `python3 -m pytest skills/organize-notes/tests -q`
 
+**How I use it:** my notes folder has a few thousand notes across professional development, hobbies (CNC,
+3D printing, the workshop), the household (appliance manuals, property records, recipes) and saved whitepapers
+and research. organize-notes keeps an index at the top of each folder and flags notes with missing or
+off-list tags. When the same article was saved twice, or a PDF and its Markdown copy both turn up, it proposes
+the merge and I approve it.
+
 ## organize-media
 
 Point it at a folder of books, audiobooks, music, downloads or a copied drive. The agent plans the clean-up, you approve it, and a journal lets you undo it.
@@ -237,18 +250,60 @@ Exit codes: 0 done, 1 check or verify failed, 2 bad usage or a named settings fi
 
 **Tests:** `python3 -m pytest skills/organize-media/tests -q`
 
+**How I use it:** My ebook library grew over years of downloads, with scene-tagged names, duplicates and
+advert files mixed in. organize-media sorted them into a category tree, cleaned the names to author and title,
+and put the junk and duplicate copies in a quarantine folder instead of deleting them. I checked the plan
+before it ran, and the journal means I can undo it.
+
+## deep-research
+
+Answers a question with sources you can check. The agent splits it into sub-questions, searches each three ways
+(direct, recent, primary source), opens every page a claim rests on, ranks sources by authority instead of count,
+and writes a note where each claim links to the exact page that states it. Then a fresh reviewer re-reads the
+cited pages and downgrades claims that say more than their source.
+
+**Requires** Python 3.10+ and `requests`. The agent uses its own web search and page fetch. Optional:
+`PERPLEXITY_API_KEY` (a one-call-per-site index of LinkedIn, X, YouTube and Reddit posts, about $0.04 a run;
+skipped with a message without it) and `BRAVE_API_KEY` (find Reddit threads without naming a subreddit).
+
+**Try it** from `skills/deep-research`:
+
+```bash
+python3 scripts/reddit_fetch.py sub AskReddit --limit 3           # free Reddit reads, no key
+python3 scripts/pplx_raw_search.py --show-settings                 # the settings in effect
+python3 scripts/source_check.py demo/sample-note.md                # windows around each cited claim (the demo pages are example.com stand-ins, so they read as unreachable)
+```
+
+`demo/question.txt` is an invented question and `demo/sample-note.md` the finished note with its source check.
+
+**Set it up for your own notes:** copy `settings.example.json` to `~/.config/agent-skills/deep-research/settings.json`.
+`research_dir` is where notes are saved (default `./research/`), `tags_file` is an optional JSON tree of tags so
+each note is filed under `<research_dir>/<tag>/research/`, and `raw_dir` holds the saved social-index results.
+
+**What the scripts do:** `reddit_fetch.py` reads threads and subreddit searches through the Arctic Shift archive
+and waits out its rate limits; `pplx_raw_search.py` makes one Perplexity Search API call per site and saves every
+result; `source_check.py` fetches the cited pages and cuts the passage around each claim. None of them calls a
+model: the source check is graded by a subagent the agent spawns, with the rules in `SKILL.md`.
+
+**Tests:** `python3 -m pytest skills/deep-research/tests -q`
+
+**How I use it:** a plain Perplexity call gives one answer with citations, and the cited page does not always
+say what the answer claims. This skill searches each sub-question three ways, opens every page it cites, and has
+a second reviewer check each claim against its page. In my own test on 4 questions it beat or tied every
+other option, Perplexity's deep research included, on 3. Perplexity still has a place here, as a cheap index of social posts.
+
 ## Tested on
 
 Ubuntu 24.04 with Claude Code 2.1.333: installed from this repo as a plugin, and every demo runs from a fresh clone.
-sanitize has 32 unit tests (`python3 -m pytest skills/sanitize/tests -q`), covering the demo end to end, each rule
+sanitize has 30 unit tests (`python3 -m pytest skills/sanitize/tests -q`), covering the demo end to end, each rule
 stage, restore, and the settings errors. convert has 15 tests (`python3 -m pytest skills/convert/tests -q`),
 covering the demo end to end (each file reaches pdftotext, Docling or Whisper), the skip, size and number guards,
-an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 26 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, the plan, the optional meaning match against a stub endpoint (off, on, down), the lossless check, apply with its links and stubs (relative wiki links included), undo, headers and the exit codes. organize-media has 16 tests (`python3 -m pytest skills/organize-media/tests -q`), covering the demo plan, the unsafe edits `check` names, approval, a changed file, the quarantine and `verify`, and an undo that restores the tree byte for byte. Anything else, including macOS and other agents, is untested.
+an ignore marker above a named file, failed writes, the output cap and the settings lookup. organize-notes has 26 tests (`python3 -m pytest skills/organize-notes/tests -q`), covering the demo end to end, the index markers and its no-op second run, the skipped folders, the plan, the optional meaning match against a stub endpoint (off, on, down), the lossless check, apply with its links and stubs (relative wiki links included), undo, headers and the exit codes. organize-media has 16 tests (`python3 -m pytest skills/organize-media/tests -q`), covering the demo plan, the unsafe edits `check` names, approval, a changed file, the quarantine and `verify`, and an undo that restores the tree byte for byte. deep-research has 31 tests (`python3 -m pytest skills/deep-research/tests -q`), covering the Arctic Shift retry rules, the one-call-per-site index search and its no-key exit, the claim windows and unreachable pages, and the settings lookup, all with the network stubbed. Anything else, including macOS and other agents, is untested.
 
 ## Get help
 
 Open an issue with the bug form, using the demo files or made-up text. Security problems: [SECURITY.md](SECURITY.md).
-Pull requests: [CONTRIBUTING.md](CONTRIBUTING.md). This is a one-person project. Replies can be slow.
+Pull requests: [CONTRIBUTING.md](CONTRIBUTING.md). This is a one-person project, so my replies might be slow.
 
 Made by Filip Valica.
 

@@ -1,10 +1,10 @@
 entity	label	alias	Active	source	note
-Contoso Ltd	Client	Contoso Ltd	Y	demo	
-Contoso Ltd	Client	Contoso	Y	demo	
-Fabrikam Inc	Supplier	Fabrikam Inc	Y	demo	
-Fabrikam Inc	Supplier	Fabrikam	Y	demo	
-Lanternfish	Project	Lanternfish	N	demo	parent=Contoso Ltd; ordinary word, on only when Contoso is in the document
-Wavecrest	Project	Wavecrest	Y	demo	
 Jane Roe	Person	Jane Roe	Y	demo	
+Jane Roe	Person	Jane	Y	demo	
 John Doe	Person	John Doe	Y	demo	
-Northwind Software	Keep	Northwind Software	Y	demo	a vendor that should stay readable
+Lakeside Family Clinic	Clinic	Lakeside Family Clinic	Y	demo	
+Lakeside Family Clinic	Clinic	Lakeside	Y	demo	
+Contoso Health	Insurer	Contoso Health	Y	demo	
+Contoso Health	Insurer	Contoso	Y	demo	
+Willow	Person	Willow	N	demo	parent=Jane Roe; also an ordinary word, on only when Jane Roe is in the document
+Northwind Pharmacy	Keep	Northwind Pharmacy	Y	demo	a pharmacy that should stay readable

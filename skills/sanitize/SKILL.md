@@ -1,6 +1,6 @@
 ---
 name: sanitize
-description: "Writes a sanitized Markdown copy of a sensitive document or folder (contracts, client files, internal reports): companies, people, projects, contract numbers, money, emails and URLs become numbered placeholders like {{Company-1}}, with a private map that restores them. Use when asked to sanitize or redact a document before an AI reads it, on /sanitize <file|folder>, or on /sanitize --restore."
+description: "Writes a sanitized Markdown copy of a sensitive document or folder (medical records, leases, statements, contracts): people, companies, account and policy numbers, money, emails and URLs become numbered placeholders like {{Person-1}}, with a private map that restores them. Use when asked to sanitize or redact a document before an AI reads it, on /sanitize <file|folder>, or on /sanitize --restore."
 allowed-tools: Bash Read
 ---
 

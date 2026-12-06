@@ -119,9 +119,7 @@ def test_restore_round_trip(san, tmp_path):
         ('VAT no: NO 123 456 789 MVA', '123 456 789', 'VAT no:'),
         ('PO number 4500123456 issued', '4500123456', 'PO number'),
         ('PO Box 12', None, 'PO Box'),
-        ('a discount of 12.5% applies', '12.5%', 'discount'),
         ('availability of 99.5% uptime', None, '99.5%'),
-        ('for 25 named users', '25', 'named users'),
         ('| 198765.43 | 104512.3317 | 2500000000 |', None, '104512.3317'),
         ('call 713-555-0142 or +47 12 34 56 78', '12 34 56 78', 'call'),
         ('section 3.2.1 dated 12/05/2026', None, '12/05/2026'),
@@ -226,8 +224,8 @@ def test_demo_end_to_end_with_empty_home(tmp_path):
     home.mkdir()
     docs = tmp_path / 'docs'
     docs.mkdir()
-    src = docs / 'service-agreement.md'
-    src.write_text((HERE / 'demo' / 'service-agreement.md').read_text())
+    src = docs / 'medical-history.md'
+    src.write_text((HERE / 'demo' / 'medical-history.md').read_text())
     env = {'HOME': str(home), 'PATH': '/usr/bin:/bin'}
 
     def run(*a):
@@ -237,17 +235,26 @@ def test_demo_end_to_end_with_empty_home(tmp_path):
 
     r = run(str(src), '--dry-run')
     assert r.returncode == 0, r.stderr
-    assert not (docs / 'service-agreement [sanitized].md').exists()
+    assert not (docs / 'medical-history [sanitized].md').exists()
     r = run(str(src))
     assert r.returncode == 0, r.stderr
-    out = (docs / 'service-agreement [sanitized].md').read_text()
-    assert out.startswith('# Services agreement summary')  # no frontmatter: the copy is the document alone
-    for real in ('Contoso', 'Fabrikam', 'Jane Roe', 'jane.roe@example.com', '555-0142', 'CTE-4471902', '2.4 million'):
+    out = (docs / 'medical-history [sanitized].md').read_text()
+    assert out.startswith('# Medical history summary')  # no frontmatter: the copy is the document alone
+    for real in (
+        'Contoso',
+        'Lakeside',
+        'Jane Roe',
+        'Willow',
+        'jane.roe@example.com',
+        '555-0142',
+        'CTE-4471902',
+        '2,400',
+    ):
         assert real not in out, real
-    assert 'Northwind Software' in out and 'a fish' in out
-    r = run('--restore', str(docs / 'service-agreement [sanitized].md'))
+    assert 'Northwind Pharmacy' in out and 'A willow is also a tree' in out
+    r = run('--restore', str(docs / 'medical-history [sanitized].md'))
     assert r.returncode == 0 and '{{' not in r.stdout
-    for real in ('Contoso Ltd', 'Fabrikam Inc', 'Jane Roe', 'CTE-4471902', 'Lanternfish'):
+    for real in ('Contoso Health', 'Lakeside Family Clinic', 'Jane Roe', 'CTE-4471902', 'Willow'):
         assert real in r.stdout, real
 
 

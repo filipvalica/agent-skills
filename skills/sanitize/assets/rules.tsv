@@ -16,8 +16,6 @@ regex	\bNO\s?\d{3}\s?\d{3}\s?\d{3}\s?MVA\b	TaxID	Y	Norwegian VAT number, NO 999 
 regex	\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b	TaxID	Y	Brazilian CNPJ, 00.000.000/0000-00
 regex	\b(?i:account\s(?:no\.?|number|#)|acct\.?\s?(?:no\.?|#)?|a/c|sort\s?code|routing\s(?:no\.?|number)|swift(?:\s?code)?|bic|aba)\s*[:#.-]?\s*(?P<v>(?=[A-Z0-9 -]*\d)[A-Z0-9][A-Z0-9 -]{4,30}[A-Z0-9])	Bank	Y	Labelled bank account / sort code / routing / SWIFT; value must hold a digit
 regex	(?:\b(?i:purchase\sorder|invoice|requisition|work\sorder|call[- ]off(?:\sorder)?)|\bP\.?O\.?|\bWO|\bREQ)\s?(?i:no\.?|number|#)?\s*[:#-]?\s*(?P<v>(?=[A-Z0-9/-]*\d)[A-Z0-9][A-Z0-9/-]{3,})	PO	Y	PO / invoice / requisition / work-order number; label kept
-regex	\b(?i:discount|rebate|mark-?up|margin|fee|escalation|uplift|reduction)\b[^.\n]{0,40}?(?P<v>\d+(?:[.,]\d+)?\s?%)	Percent	Y	Commercial percentage next to discount / rebate / margin / escalation
-regex	(?<!Phase )(?<!Stage )(?<!Year )(?<!Rev )(?<!# )(?<![\n|] )(?<!^)(?<!\n)\b(?P<v>\d(?:[\d,.]*\d)?)\s?(?i:named\susers?|concurrent\susers?|licen[cs]es?|seats?|subscriptions?|users)\b	Qty	Y	Licence / seat / user counts (deal size)
 regex	\b\d{1,3}[°º]\s?\d{1,2}['′’]\s?(?:\d{1,2}(?:[.,]\d+)?["″”]\s?)?[NSEW]\b	Coord	Y	Degrees-minutes(-seconds) coordinate
 regex	\b-?\d{1,3}\.\d{4,},\s?-?\d{1,3}\.\d{4,}\b	Coord	Y	Decimal lat,long pair
 regex	\b(?i:ECCN)\s*[:#-]?\s*(?P<v>[0-9][A-E][0-9]{3}[a-z0-9.]*)	ECCN	Y	Labelled export-control classification (EAR99 left alone: it is the generic class)

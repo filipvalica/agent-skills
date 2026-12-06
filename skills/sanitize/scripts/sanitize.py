@@ -252,7 +252,7 @@ class Mapper:
 
 def map_path_for(folder):
     # Hash only: the map name is printed and kept beside other maps, and a folder name
-    # like "acme - project wavecrest" would leak the customer and codename there.
+    # like "jane roe - medical" would leak the name there.
     folder = Path(folder).resolve()
     return MAPS / f'{hashlib.sha1(str(folder).encode()).hexdigest()[:12]}.json'
 
