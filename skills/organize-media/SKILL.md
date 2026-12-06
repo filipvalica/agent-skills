@@ -10,7 +10,7 @@ Run `scripts/organize.py` (relative to this skill's folder; Python 3.10+, no pac
 exact duplicates move to a flat quarantine folder inside the library, and `undo` puts everything back.
 Settings: `--settings FILE`, else `$ORGANIZE_MEDIA_SETTINGS`, else `~/.config/agent-skills/organize-media/settings.json`;
 every key is described in `settings.example.json`. Exit codes: 0 done, 1 check or verify failed, 2 bad usage or a
-named settings file that is missing, 3 approval needed.
+named settings file that's missing, 3 approval needed.
 
 This skill is for files and folders. For a folder of Markdown notes use organize-notes.
 
@@ -28,17 +28,17 @@ This skill is for files and folders. For a folder of Markdown notes use organize
    `{"op": "QUARANTINE", "src": "<path>", "reason": "..."}` for the sidecars left behind. Paths are relative to the library.
    `src` may be a whole folder. An extension never changes. If unsure, leave the file alone and list it under "needs a human call".
 5. **Check.** `scripts/organize.py check <scratch>/plan.json` names every problem: a path outside the snapshot, a file touched
-   twice, an existing target, a changed extension, a kept copy that is also quarantined, a file changed since the plan. Fix and repeat until it passes.
+   twice, an existing target, a changed extension, a kept copy that's also quarantined, a file changed since the plan. Fix and repeat until it passes.
 6. **Approve.** Show the user the category tree with counts, about ten before and after names, and the junk and duplicate counts.
    One approval covers the plan. `scripts/organize.py apply <plan> --dry-run` lists the actions; without `--yes` it exits 3.
 7. **Apply.** `scripts/organize.py apply <plan> --yes`. It writes `organize-media-journal-<time>.json` beside the plan. Keep it:
    `scripts/organize.py undo <journal> --yes` reverses the run exactly, and refuses if the library no longer matches.
 8. **Verify, then close the quarantine.** `scripts/organize.py verify <folder>` proves each quarantined copy still has an identical
    twin (by content, never by name; add `--also <other library>` after moving content out of this folder). Investigate every
-   file it lists. Then tell the user the quarantine is safe to clear and should not stay where automatic labelling tools scan.
+   file it lists. Then tell the user the quarantine is safe to clear and shouldn't stay where automatic labelling tools scan.
    Write the approved tree and naming rules to `TAXONOMY.md` in the folder so the next run stays consistent.
 
 ## Rules
 
 - Quarantine, never delete. Run `check` and a dry run before any `apply`. A plan is stale after any change to the folder: run `plan` again.
-- Never run on a folder the user did not name, and never on one a media manager owns.
+- Never run on a folder the user didn't name, and never on one a media manager owns.

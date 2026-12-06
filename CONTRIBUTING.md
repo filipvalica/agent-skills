@@ -1,6 +1,6 @@
 # Contributing
 
-This is a one-person project. Bug reports are welcome. Review is slow, and I may say no to features that do not fit.
+This is a one-person project. Bug reports are welcome. Review is slow, and I may say no to features that don't fit.
 
 ## Reporting a bug
 
@@ -29,6 +29,6 @@ the command is run with a folder as its last argument and must exit 0 when clean
 
 `git commit --no-verify` and `git push --no-verify` skip client-side hooks, so the hooks are a guard, not a
 lock. The scan workflow in `.github/workflows/scan.yml` runs gitleaks and the generic check on every push and
-pull request; it is detective, it reports after the fact.
+pull request; it's detective, it reports after the fact.
 
 By contributing you agree your work is licensed under MIT, as the rest of the project.

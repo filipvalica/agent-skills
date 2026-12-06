@@ -27,7 +27,7 @@ window-cutting for the final source check. Settings: `--settings FILE`, else `$D
 /deep-research "<question>" --context <file>       # also compare the findings with what that file records
 ```
 
-Budget: `thorough` is typically 25 to 45 tool calls; `wide` costs about twice that. Say which depth you are
+Budget: `thorough` is typically 25 to 45 tool calls; `wide` costs about twice that. Say which depth you're
 running and why before you start.
 
 ## Step 0: Shape the question
@@ -45,9 +45,9 @@ Break the question into 3 to 5 independent sub-questions that together answer th
 `--depth wide`). State them before searching. For each, note:
 
 - **Who would publish this first?** A company's pricing or press page, a registry, an award body, a job
-  posting, the author's own post or talk, a standards body. That is the primary source to find.
+  posting, the author's own post or talk, a standards body. That's the primary source to find.
 - **How fast it changes.** Prices, ownership, leadership, product status and news change in months;
-  definitions and history do not.
+  definitions and history don't.
 
 ## Step 2: Search, then open
 
@@ -60,7 +60,7 @@ Per sub-question (`thorough` and `wide`), run three searches and never bundle su
 
 Then **open the pages** behind every load-bearing claim (a number, date, name, price, anything a
 recommendation rests on) with your page fetch. A search snippet is a lead, not evidence: a claim seen only
-in a snippet is tagged `[snippet only]` and cannot be CONFIRMED. Re-read a page that comes back empty or as a
+in a snippet is tagged `[snippet only]` and can't be CONFIRMED. Re-read a page that comes back empty or as a
 bot check; never click through one. JSON and XML APIs (package registries, catalogs, open data) count and are
 often the most exact source. For each claim record the exact URL of the page that states it, the page's date
 if visible, and its wording.
@@ -73,28 +73,28 @@ Arctic Shift archive; `search --sub <subreddit> --query "<2-4 words>"` searches 
 must match); `sub <subreddit>` lists recent posts. A search with no `--sub` needs `BRAVE_API_KEY` and is
 skipped with a message without it, so find thread URLs with your own search instead. The script waits out
 rate limits itself (at most 90 seconds a call, the limit is per IP) so send Reddit calls one at a time. Exit
-2 means no data: not proof the thread does not exist.
+2 means no data: not proof the thread doesn't exist.
 
 **Social index, once per run (optional).** With `PERPLEXITY_API_KEY` set, run
 `scripts/pplx_raw_search.py --domains social "<q1>" ... "<q5>"`. It makes one Search API call per
 whitelisted site (about $0.04 for all eight), prints the top 5 per site and saves every result as JSON under
-`raw_dir`. It returns raw results, not a written answer; do not use Perplexity's answer models (Sonar), which summarize instead of quoting. It reaches LinkedIn, X, YouTube and Reddit posts a plain fetch cannot. Without the key it exits 2
-with a message: skip the step and say in the report that it was not run. The Reddit snippets it returns are
+`raw_dir`. It returns raw results, not a written answer; don't use Perplexity's answer models (Sonar), which summarize instead of quoting. It reaches LinkedIn, X, YouTube and Reddit posts a plain fetch can't. Without the key it exits 2
+with a message: skip the step and say in the report that it wasn't run. The Reddit snippets it returns are
 paraphrased: quote only from the real thread (`reddit_fetch.py thread <id>`), and tag a claim seen only in a
 snippet `[snippet only]`. Shopping questions can add `--domains general+tools` (groups are listed in the
 script).
 
 **Sentiment sub-questions** (how customers rate a product, service or company): check whether a regulator
 or ombudsman publishes complaint data for that kind of company (insurance departments, consumer finance,
-transport, vehicle safety agencies) and read it first. It is one voice among several: it counts complaints
+transport, vehicle safety agencies) and read it first. It's one voice among several: it counts complaints
 filed, not how well claims went, so weigh it next to user reports, never in place of them. Then read the
 users: Reddit, forums, owner reviews, one and two stars first.
 
 **`--depth wide`.** Spawn one subagent per sub-question in a single message so they run in
 parallel. Give each the sub-question, the Step 0 date and entities, this whole step, and: "return notes as
-text (do not write files): each claim with its exact URL, the page date, and the page's own wording for every
-number. List any URL you could not open." Then do Steps 3 to 6 yourself. Copy numbers exactly as the notes
-give them with their URL; never derive or round one without labelling it "(my arithmetic)". There is no
+text (don't write files): each claim with its exact URL, the page date, and the page's own wording for every
+number. List any URL you couldn't open." Then do Steps 3 to 6 yourself. Copy numbers exactly as the notes
+give them with their URL; never derive or round one without labelling it "(my arithmetic)". There's no
 separate writer step, because a writer working from summaries is where numbers drift from their source.
 
 ## Step 3: Triangulate
@@ -155,21 +155,21 @@ Depth: <quick|thorough|wide> | Searches: N | Pages opened: M | Could not open: C
 
 ## Step 6: Source check, then close the loop (every depth)
 
-Write the note to a file first (see Saving the note). Links that work are not claims that hold: in one
-checked ledger, 21 of 68 claims said more than their page did. The check is a fresh reviewer who has not
+Write the note to a file first (see Saving the note). Links that work aren't claims that hold: in one
+checked ledger, 21 of 68 claims said more than their page did. The check is a fresh reviewer who hasn't
 seen your conclusions.
 
 1. Run `python3 scripts/source_check.py <note.md>`. It makes no model call. It picks up to 8 linked claims
    (sentences with numbers first; `--claims FILE` takes your own `[{"claim", "url"}]`), fetches each cited
    page, and prints JSON: for every claim a `status` of `fetched` (with a `window`: the paragraphs of the page
    that share the claim's words and numbers), `no_match` (page read, nothing in it resembles the claim) or
-   `unreachable` (page could not be read; `--jina` also tries a reader proxy). Exit 0 even with unreachable
+   `unreachable` (page couldn't be read; `--jina` also tries a reader proxy). Exit 0 even with unreachable
    pages, 2 for a bad note path.
 2. Spawn a fresh subagent. Give it only the JSON (claims and windows), never the note, and these rules:
 
-   > You are a skeptical fact checker. For each claim, read ONLY its window and decide: **confirmed** (the
+   > You're a skeptical fact checker. For each claim, read ONLY its window and decide: **confirmed** (the
    > window says this, with this number), **overstated** (it supports a weaker, narrower or different
-   > version; say what it actually says), or **unsupported** (the window does not contain it). Default to
+   > version; say what it actually says), or **unsupported** (the window doesn't contain it). Default to
    > overstated when the source supports only part of the claim. A window is a relevance-ranked cut of the
    > page, so "not in the window" means unsupported, not wrong. A claim whose status is `unreachable` stays
    > unreachable; never confirm it. Reply with JSON only: `[{"i": <number>, "status": "...", "note": "<what
@@ -183,10 +183,10 @@ seen your conclusions.
      script-built pages). If it does say it, keep the claim and write "(verified by hand)" under the check. If
      not, find another source, tag it `[unverified from primary]`, or remove it.
 
-In your reply, lead with what did not survive. Then name any page that could not be opened and which claim
+In your reply, lead with what didn't survive. Then name any page that couldn't be opened and which claim
 rested on it. The reader sees the result, not the run.
 
-If a subagent runs this skill and cannot write files, it returns the full report text starting at
+If a subagent runs this skill and can't write files, it returns the full report text starting at
 `## Deep Research`, and the parent writes it and runs Step 6.
 
 ## Saving the note
@@ -196,12 +196,12 @@ Read `research_dir` and `tags_file` from the settings (`scripts/pplx_raw_search.
 
 1. `--output` given: use that path; a folder gets the filename above.
 2. `tags_file` empty: write to `research_dir`.
-3. `tags_file` set: it is a JSON tree of tags (nested keys are sub-tags, `null` is a leaf, keys starting with
+3. `tags_file` set: it's a JSON tree of tags (nested keys are sub-tags, `null` is a leaf, keys starting with
    an underscore are notes). Use `--tag` if given, else pick the most specific tag the question is ABOUT, not
-   who asked. The folder is `<research_dir>/<tag>/research/`. If the tag is not in the file, ask; never
+   who asked. The folder is `<research_dir>/<tag>/research/`. If the tag isn't in the file, ask; never
    create a folder outside the taxonomy.
 
-Create the folder if it is missing, and state the path (and tag) in the reply.
+Create the folder if it's missing, and state the path (and tag) in the reply.
 
 ## Try it
 

@@ -63,7 +63,7 @@ python3 scripts/sanitize.py --restore "/tmp/medical-history [sanitized].md"
    terms file, kept outside any repo.
 2. Fill the terms file, one row per name to hide. Columns: `entity label alias Active source note`. All aliases of
    one entity share one number. Single words match case-sensitively plus their ALL-CAPS form, so "Glimmer" is
-   hidden and "a glimmer of hope" is not. Multi-word aliases match in any case.
+   hidden and "a glimmer of hope" isn't. Multi-word aliases match in any case.
    - `Active=N` keeps a row off, for names that are also ordinary words. The report lists the ones that still
      appear so you can turn on the real ones.
    - `parent=<entity>` in the note turns an off row on in a document that also names that entity: a name
@@ -85,7 +85,7 @@ written "First [M.] Last" or "Last, First".
 runs folder, lists off terms that still appear and name-shaped pairs that were passed over.
 
 **Own documents:** only documents that came from outside need sanitizing. `own_documents` in the settings skips
-a file whose name matches a marker, that you or someone on your team created, or that is on a pinned list.
+a file whose name matches a marker, that you or someone on your team created, or that's on a pinned list.
 
 **Tests:** `python3 -m pytest skills/sanitize/tests -q`
 
@@ -126,7 +126,7 @@ scripts/convert.sh demo              # convert
 ```
 
 Output goes next to each source: `report.pdf` gives `report.md`, `call.mp4` gives `call.transcript.md`. Files that
-already have their Markdown are skipped, so it is safe to run from cron.
+already have their Markdown are skipped, so it's safe to run from cron.
 
 | Flag | Default | |
 |---|---|---|
@@ -149,15 +149,14 @@ name (`notes.txt.md`, `notes.pdf.md`); a file alone with its name gets plain `no
 `--settings=FILE`, or set `CONVERT_SETTINGS`) and uncomment what you change. `SKIP_NAME_PATTERNS` adds your own
 filename markers to the shipped `[.ignore]` one, which always applies.
 
-**Not handled:** spreadsheets (better as one CSV per sheet), photos and screenshots, and formats Docling does not
+**Not handled:** spreadsheets (better as one CSV per sheet), photos and screenshots, and formats Docling doesn't
 read (.doc, .ppt, .rtf, .epub). Convert those to .docx or .pptx first, for example with
 `libreoffice --headless --convert-to docx`.
 
 **Tests:** `python3 -m pytest skills/convert/tests -q` (needs `pypdf`; the demo test is skipped without Docling and
 Whisper).
 
-**How I use it:** scans, PDFs and Office files land in a folder that syncs from Google Drive. A
-nightly cron job runs convert over that folder, so by morning each new file has a Markdown copy beside it.
+**How I use it:** scans, PDFs and Office files land in a folder that syncs from network shares and cloud backup as they're modified. A watcher runs convert over that folder, so each new file gets an LLM-friendly Markdown copy beside it.
 Files that already have one are skipped, so the job stays cheap. My agent then searches and quotes the
 Markdown instead of opening the originals.
 
@@ -165,8 +164,8 @@ Markdown instead of opening the originals.
 
 Point it at a folder of Markdown notes. It indexes and tag-checks without changing what you wrote, and it merges duplicates and fixes file names only through a plan your agent writes, a script checks and you approve.
 
-- **Index:** each folder's `README.md` gets a generated list of its notes between `organize:index` markers, placed above a `## Related` heading if there is one. Text outside the markers is never touched, and a second run writes nothing.
-- **Tags:** notes with no tags, and tags that are not on your list, with the closest allowed tag.
+- **Index:** each folder's `README.md` gets a generated list of its notes between `organize:index` markers, placed above a `## Related` heading if there's one. Text outside the markers is never touched, and a second run writes nothing.
+- **Tags:** notes with no tags, and tags that aren't on your list, with the closest allowed tag.
 - **Plan:** `plan` writes `candidates.json`: identical notes, near-duplicates (80% shared text by default), a `.md` converted from a `.pdf`, `.docx` or `.pptx` beside it, and names that break your naming rule (`kebab-case` or `date-prefix`). Each has a stable id, the files' hashes and its evidence, including the numbers, dates and URLs only the other note holds. No model runs by default.
 - **Same meaning, other words (optional, off by default):** set `embed_url` to an embedding model you run yourself and `plan` also proposes notes that say the same thing in different words (`similar`). Text overlap catches copies; this catches the rest. On one 3,000-note folder it found 225 such pairs that text overlap missed. Each note is split into chunks, the chunks are embedded through any OpenAI-compatible `/v1/embeddings` endpoint, and two notes pair when chunks of theirs score at or above `similar` (cosine, default `0.9`). Excluded folders are never sent. If the endpoint is down, `plan` still writes everything else and records the stage under `skipped`. A small local model is enough and keeps the notes on your machine; the agent still judges every pair.
 - **Check, apply, undo:** your agent reads the candidates and writes `plan.json` (`SKILL.md` has the rubric and schema): merge, or rename. `check` fails closed with a specific error per problem, including any number, date, URL, wiki link or name in a dropped note that the merged text lost. `apply` needs a passing check and your approval (`--yes`, else it lists the items and exits 3). It rewrites inbound `[[links]]`, `![[embeds]]` and relative markdown links, leaves a one-line stub where a note went (nothing is deleted), refuses a file changed since the plan and an existing target, and writes a journal. `undo` puts every file back byte for byte.
@@ -186,7 +185,7 @@ python3 scripts/organize.py apply /tmp/demo-notes/plan.json --yes
 python3 scripts/organize.py undo /tmp/demo-notes/organize-journal-*.json
 ```
 
-Exit codes: 0 done, 1 findings (only with `--check`) or a plan that fails check, 2 bad usage or a named settings file that is missing, 3 apply waiting for approval.
+Exit codes: 0 done, 1 findings (only with `--check`) or a plan that fails check, 2 bad usage or a named settings file that's missing, 3 apply waiting for approval.
 
 **Set it up:** copy `settings.example.json` to `~/.config/agent-skills/organize-notes/settings.json` (or pass `--settings FILE`, or set `ORGANIZE_NOTES_SETTINGS`).
 
@@ -202,12 +201,11 @@ Exit codes: 0 done, 1 findings (only with `--check`) or a plan that fails check,
 | `naming` | `kebab-case` | file-name rule: `kebab-case` or `date-prefix` (`2026-03-02-garden-plan`) |
 | `index_heading`, `index_start`, `index_end`, `index_separator`, `index_empty_line`, `index_tags`, `title_keys` | organize defaults | shape of the index block and which header keys name a note |
 
-**Not handled:** moving notes between folders, an AI judge inside the script (the agent that runs it supplies the judgment; the optional embedding model only finds pairs), and files that are not Markdown (use convert first).
+**Not handled:** moving notes between folders, an AI judge inside the script (the agent that runs it supplies the judgment; the optional embedding model only finds pairs), and files that aren't Markdown (use convert first).
 
 **Tests:** `python3 -m pytest skills/organize-notes/tests -q`
 
-**How I use it:** my notes folder has a few thousand notes across professional development, hobbies (CNC,
-3D printing, the workshop), the household (appliance manuals, property records, recipes) and saved whitepapers
+**How I use it:** my notes folder has hundreds of notes across professional development, hobbies, house stuff (appliance manuals, property records, recipes) and saved whitepapers
 and research. organize-notes keeps an index at the top of each folder and flags notes with missing or
 off-list tags. When the same article was saved twice, or a PDF and its Markdown copy both turn up, it proposes
 the merge and I approve it.
@@ -217,7 +215,7 @@ the merge and I approve it.
 Point it at a folder of books, audiobooks, music, downloads or a copied drive. The agent plans the clean-up, you approve it, and a journal lets you undo it.
 
 - **Plan:** `plan` snapshots the folder and proposes junk (advert texts, `.url`, `.nfo`, `Thumbs.db`, zero-byte files), exact duplicates (by content, with the copy it keeps) and scene-tagged names. The agent edits that plan to add the category tree and to collapse folders that wrap a single file.
-- **Check:** `check` fails closed on a path outside the snapshot, a file touched twice, an existing target, a changed extension, a kept copy that is also quarantined, and any file that changed since the plan.
+- **Check:** `check` fails closed on a path outside the snapshot, a file touched twice, an existing target, a changed extension, a kept copy that's also quarantined, and any file that changed since the plan.
 - **Apply and undo:** nothing is deleted; junk and duplicates move to a flat quarantine folder in the library. `apply` asks for approval (`--yes`) and writes a journal; `undo` restores the tree exactly. `verify` proves every quarantined copy still has a twin.
 
 Folders another tool manages (a TV or movie manager) go in the `exclude` setting and are never touched. `references/` holds the naming and sorting rules for books, audiobooks, music and downloads.
@@ -235,7 +233,7 @@ python3 scripts/organize.py --settings settings.example.json apply /tmp/plan.jso
 python3 scripts/organize.py --settings settings.example.json undo /tmp/organize-media-journal-*.json --yes
 ```
 
-Exit codes: 0 done, 1 check or verify failed, 2 bad usage or a named settings file that is missing, 3 approval needed.
+Exit codes: 0 done, 1 check or verify failed, 2 bad usage or a named settings file that's missing, 3 approval needed.
 
 **Set it up:** copy `settings.example.json` to `~/.config/agent-skills/organize-media/settings.json` (or pass `--settings FILE`, or set `ORGANIZE_MEDIA_SETTINGS`).
 
@@ -250,10 +248,8 @@ Exit codes: 0 done, 1 check or verify failed, 2 bad usage or a named settings fi
 
 **Tests:** `python3 -m pytest skills/organize-media/tests -q`
 
-**How I use it:** My ebook library grew over years of downloads, with scene-tagged names, duplicates and
-advert files mixed in. organize-media sorted them into a category tree, cleaned the names to author and title,
-and put the junk and duplicate copies in a quarantine folder instead of deleting them. I checked the plan
-before it ran, and the journal means I can undo it.
+**How I use it:** My ebook library grew over years of different devices (Nook, Kindle, direct purchases) and file types, with some duplicates and advert files mixed in. organize-media sorted them into a category tree, cleaned the names to author and title,
+and put the junk and duplicate copies in a quarantine folder instead of deleting them.
 
 ## deep-research
 
@@ -287,10 +283,10 @@ model: the source check is graded by a subagent the agent spawns, with the rules
 
 **Tests:** `python3 -m pytest skills/deep-research/tests -q`
 
-**How I use it:** a plain Perplexity call gives one answer with citations, and the cited page does not always
-say what the answer claims. This skill searches each sub-question three ways, opens every page it cites, and has
-a second reviewer check each claim against its page. In my own test on 4 questions it beat or tied every
-other option, Perplexity's deep research included, on 3. Perplexity still has a place here, as a cheap index of social posts.
+**How I use it:** a typical Perplexity Sonar call gives one answer with citations, and the cited page doesn't always
+match what it reported. This skill searches each sub-question three ways (direct, recent and primary source), opens every page it cites,
+and has a second reviewer check each claim against its page. In my own test on 4 questions it beat or tied every
+other option, Perplexity's deep research included, on 3. Perplexity still has a place here, as a cheap index of social posts, since those tend to sit behind a bot wall.
 
 ## Tested on
 
@@ -303,7 +299,7 @@ an ignore marker above a named file, failed writes, the output cap and the setti
 ## Get help
 
 Open an issue with the bug form, using the demo files or made-up text. Security problems: [SECURITY.md](SECURITY.md).
-Pull requests: [CONTRIBUTING.md](CONTRIBUTING.md). This is a one-person project, so my replies might be slow.
+Pull requests: [CONTRIBUTING.md](CONTRIBUTING.md). You're also welcome to email me with suggestions at me@filipvalica.com. This is a one-person project, so my replies might be slow.
 
 Made by Filip Valica.
 

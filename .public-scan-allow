@@ -13,3 +13,5 @@ jane\.roe@example\.com
 ^4\.3\.4\.3$
 ^[12]::$
 ^6789012345$
+# Public contact address, added on purpose by Filip 2026-12-05 (README Get help)
+^me@filipvalica\.com$
