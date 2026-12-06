@@ -43,9 +43,10 @@ scan_dir() {
 export_commit() {
 	local c="$1" dir="$2" p
 	git show -s --format='%an%n%ae%n%B' "$c" >"$dir/.git-commit-message"
-	[[ -f .public-scan-allow ]] && cp .public-scan-allow "$dir/"
 	while IFS= read -r -d '' p; do
 		mkdir -p "$dir/$(dirname -- "$p")"
 		git show "$c:$p" >"$dir/$p" 2>/dev/null || true
 	done < <(git diff-tree --root -r -m --no-commit-id --name-only --diff-filter=ACMR -z "$c")
+	# The current allow list applies, not the copy inside an older commit (copied last so it wins).
+	if [[ -f .public-scan-allow ]]; then cp .public-scan-allow "$dir/"; else rm -f "$dir/.public-scan-allow"; fi
 }
