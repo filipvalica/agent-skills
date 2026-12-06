@@ -4,6 +4,7 @@ name: scan
 on:
   push:
   pull_request:
+  workflow_dispatch:  # a full-history scan on demand (the first push of a new repo has no range to scan)
 permissions:
   contents: read
 jobs:
