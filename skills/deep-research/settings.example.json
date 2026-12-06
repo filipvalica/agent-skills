@@ -1,0 +1,8 @@
+{
+ "_help": "Copy to ~/.config/agent-skills/deep-research/settings.json and edit. Every key is optional. Relative paths resolve against the folder you run from, so each project keeps its own research folder; ~ is expanded.",
+ "research_dir": "./research/",
+ "tags_file": "",
+ "_help_tags_file": "Optional JSON tree of tags (nested keys are sub-tags, null is a leaf, keys starting with an underscore are skipped). When set, a note goes to <research_dir>/<tag>/research/.",
+ "raw_dir": "./research/.raw/",
+ "_help_raw_dir": "Where pplx_raw_search.py saves every result as JSON."
+}
